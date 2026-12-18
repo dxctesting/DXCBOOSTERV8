@@ -11,11 +11,18 @@ import dxcflix.optimizer.com.gaming.GamingFocusManager
 import dxcflix.optimizer.com.gaming.HudLayoutStore
 import dxcflix.optimizer.com.gaming.SensitivityManager
 import dxcflix.optimizer.com.module.ModuleManager
+import dxcflix.optimizer.com.phase4.AutomationEngine
+import dxcflix.optimizer.com.phase4.CloudSyncArchitectureStore
+import dxcflix.optimizer.com.phase4.HybridPerformanceAdvisor
+import dxcflix.optimizer.com.phase4.PluginRegistryEngine
+import dxcflix.optimizer.com.phase4.ReportStudioEngine
+import dxcflix.optimizer.com.phase4.SafeModeBackupShareEngine
+import dxcflix.optimizer.com.phase4.ThemeStudioStore
 import dxcflix.optimizer.com.shell.ShellEngine
 import dxcflix.optimizer.com.shell.ShizukuManager
 
 /**
- * Central modular application engine wiring Phase 1, Phase 2 & Phase 3 independent subsystems
+ * Central modular application engine wiring Phase 1, Phase 2, Phase 3 & Phase 4 independent subsystems
  * with clean separation between UI, business logic, system services, and local storage.
  */
 class CoreEngine(context: Context) {
@@ -44,6 +51,24 @@ class CoreEngine(context: Context) {
     )
     val diagnostics = DiagnosticsSensorsControllerEngine(
         context, deviceCapabilities, permissions, shizuku, telemetryThermal, networkLab, ramStorageBenchmark, logger
+    )
+
+    // Phase 4 automation, safe mode, backup/share, reports, theme studio, cloud/plugins & hybrid advisor
+    val themeStudio = ThemeStudioStore(context, logger)
+    val automation = AutomationEngine(
+        context, permissions, shizuku, gameLibrary, gamingFocus, performanceEngine, telemetryThermal, logger
+    )
+    val safeBackupShare = SafeModeBackupShareEngine(
+        context, store, performanceEngine, gameLibrary, hudLayouts, sensitivity,
+        gamingFocus, automation, shellEngine, moduleManager, themeStudio, logger
+    )
+    val reportStudio = ReportStudioEngine(
+        context, deviceCapabilities, gameLibrary, telemetryThermal, networkLab, ramStorageBenchmark, diagnostics, logger
+    )
+    val cloudSync = CloudSyncArchitectureStore(context, logger)
+    val plugins = PluginRegistryEngine(context, logger)
+    val advisor = HybridPerformanceAdvisor(
+        deviceCapabilities, telemetryThermal, networkLab, ramStorageBenchmark, logger
     )
 
     fun refreshRuntimeStatus() {

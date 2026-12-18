@@ -108,6 +108,10 @@ class FloatingOverlayService : Service() {
     private var tvCompactLine: TextView? = null
     private var tvRamLine: TextView? = null
     private var hudValueViews: MutableMap<HudWidgetType, TextView> = mutableMapOf()
+    private var edgeShellDrawable: GradientDrawable? = null
+    private var edgeCapsuleDrawable: GradientDrawable? = null
+    private var alertWaveView: FloatingAlertWaveView? = null
+    private var alertBannerText: TextView? = null
 
     private enum class InlinePicker { NONE, PERF, TOUCH, HUD }
     private var openPicker: InlinePicker = InlinePicker.NONE
@@ -431,14 +435,17 @@ class FloatingOverlayService : Service() {
             floatArrayOf(0f, 0f, outerR, outerR, outerR, outerR, 0f, 0f)
         }
 
+        val alertHex = core.automation.activeAlert.value?.type?.colorHex
+        val strokeColor = Color.parseColor(alertHex?.let { "#D9${it.removePrefix("#")}" } ?: "#B839FF14")
         val obsidianShell = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(Color.parseColor("#EC080C14"), Color.parseColor("#F004060A"))
         ).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadii = radii
-            setStroke(dp(1), Color.parseColor("#B839FF14"))
+            setStroke(dp(1), strokeColor)
         }
+        edgeShellDrawable = obsidianShell
         val topRim = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(Color.parseColor("#24FFFFFF"), Color.TRANSPARENT)
@@ -455,16 +462,25 @@ class FloatingOverlayService : Service() {
             contentDescription = "DXCBOOSTER Slide Bar — tap or swipe inward to open"
         }
 
-        // Electric AMOLED neon lime capsule bar
+        val capsuleColors = if (alertHex != null) {
+            val c = Color.parseColor(alertHex)
+            intArrayOf(c, c)
+        } else {
+            intArrayOf(Color.parseColor("#39FF14"), Color.parseColor("#00F0FF"))
+        }
+        val capsuleBg = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            capsuleColors
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(2).toFloat()
+        }
+        edgeCapsuleDrawable = capsuleBg
+
+        // Electric AMOLED neon capsule bar (dynamically shifts to alert color without disturbing gameplay)
         container.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(3), dp(34))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.parseColor("#39FF14"), Color.parseColor("#00F0FF"))
-            ).apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(2).toFloat()
-            }
+            background = capsuleBg
         })
 
         attachEdgeSlideBarGestures(container, rightEdge, cfg.positionLocked) {
@@ -606,7 +622,7 @@ class FloatingOverlayService : Service() {
         attachDragAndTap(grabPill, lockedState, onTap = null)
         outer.addView(header)
 
-        // Razor hairline separator
+        // Razor hairline separator + Phase 4 bi-directional neon alert wave bar
         outer.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
                 topMargin = dp(8)
@@ -617,6 +633,29 @@ class FloatingOverlayService : Service() {
                 intArrayOf(Color.TRANSPARENT, Color.parseColor("#3339FF14"), Color.parseColor("#26FFFFFF"), Color.TRANSPARENT)
             )
         })
+        val wave = FloatingAlertWaveView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(4)).apply {
+                topMargin = dp(2)
+                bottomMargin = dp(2)
+            }
+            visibility = View.GONE
+        }
+        alertWaveView = wave
+        outer.addView(wave)
+        val banner = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            visibility = View.GONE
+            setPadding(dp(2), dp(1), dp(2), dp(2))
+            setOnClickListener {
+                core.automation.clearAlert()
+                applyAlertIndicators()
+            }
+        }
+        alertBannerText = banner
+        outer.addView(banner)
+        applyAlertIndicators()
 
         // Scrollable body
         val scroll = ScrollView(this).apply {
@@ -1185,6 +1224,41 @@ class FloatingOverlayService : Service() {
         hudValueViews[HudWidgetType.NETWORK_LATENCY]?.text =
             lastLatencyMs?.let { "$it ms" } ?: "N/A"
         hudValueViews[HudWidgetType.THERMAL_STATUS]?.text = stats.thermal
+
+        core.automation.evaluateLiveConditions(
+            batteryPercent = stats.batteryPercent.takeIf { it >= 0 } ?: 100,
+            tempC = stats.tempC,
+            networkUnstable = stats.networkStatus == "Offline" || (lastLatencyMs ?: 0) >= 180,
+            safeModeActive = core.safeBackupShare.safeMode.value.safeModeActive
+        )
+        applyAlertIndicators()
+    }
+
+    private fun applyAlertIndicators() {
+        val alert = core.automation.activeAlert.value
+        val hex = alert?.type?.colorHex
+        if (hex != null) {
+            val c = runCatching { Color.parseColor(hex) }.getOrDefault(Color.parseColor("#39FF14"))
+            edgeShellDrawable?.setStroke(dp(1), Color.parseColor("#D9${hex.removePrefix("#")}"))
+            edgeCapsuleDrawable?.colors = intArrayOf(c, c)
+            alertWaveView?.apply {
+                visibility = View.VISIBLE
+                setAlertColor(c, animate = true)
+            }
+            alertBannerText?.apply {
+                visibility = View.VISIBLE
+                setTextColor(c)
+                text = "● ${alert.message} (tap to dismiss)"
+            }
+        } else {
+            edgeShellDrawable?.setStroke(dp(1), Color.parseColor("#B839FF14"))
+            edgeCapsuleDrawable?.colors = intArrayOf(Color.parseColor("#39FF14"), Color.parseColor("#00F0FF"))
+            alertWaveView?.apply {
+                stopWave()
+                visibility = View.GONE
+            }
+            alertBannerText?.visibility = View.GONE
+        }
     }
 
     private fun scheduleAutoCloseIfNeeded(cfg: FloatingGameConfig?) {

@@ -24,8 +24,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DeviceThermostat
@@ -34,9 +38,13 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.NetworkCheck
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Report
 import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SmartButton
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Timeline
@@ -69,7 +77,8 @@ import dxcflix.optimizer.com.service.GameGuardService
 import kotlinx.coroutines.launch
 
 private enum class ToolsSubView {
-    HUB, TIMELINE, SESSIONS, NETWORK_LAB, BATTERY, THERMAL, RAM, STORAGE, BENCHMARK, DIAGNOSTICS, SENSORS, CONTROLLERS, HEALTH_SCAN
+    HUB, TIMELINE, SESSIONS, NETWORK_LAB, BATTERY, THERMAL, RAM, STORAGE, BENCHMARK, DIAGNOSTICS, SENSORS, CONTROLLERS, HEALTH_SCAN,
+    AUTOMATION, ADVISOR, REPORTS, SAFE_MODE, BACKUP_SHARE, THEME_STUDIO, CLOUD_PLUGINS
 }
 
 @Composable
@@ -77,8 +86,10 @@ internal fun ToolsPage(
     core: CoreEngine,
     c: Config,
     idle: Boolean,
+    busy: String? = null,
     onRequestNotifications: () -> Unit,
     onOpenGuide: () -> Unit,
+    onOpenHelpAbout: () -> Unit = {},
     pick: (Picker) -> Unit
 ) {
     var subView by rememberSaveable { mutableStateOf(ToolsSubView.HUB) }
@@ -93,8 +104,10 @@ internal fun ToolsPage(
                 core = core,
                 c = c,
                 idle = idle,
+                busy = busy,
                 onRequestNotifications = onRequestNotifications,
                 onOpenGuide = onOpenGuide,
+                onOpenHelpAbout = onOpenHelpAbout,
                 pick = pick,
                 onOpenSubView = { subView = it }
             )
@@ -114,6 +127,13 @@ internal fun ToolsPage(
             ToolsSubView.SENSORS -> SensorLabScreen(core) { subView = ToolsSubView.HUB }
             ToolsSubView.CONTROLLERS -> ControllerCenterScreen(core) { subView = ToolsSubView.HUB }
             ToolsSubView.HEALTH_SCAN -> HealthScanScreen(core) { subView = ToolsSubView.HUB }
+            ToolsSubView.AUTOMATION -> AutomationStudioScreen(core) { subView = ToolsSubView.HUB }
+            ToolsSubView.ADVISOR -> PerformanceAdvisorScreen(core) { subView = ToolsSubView.HUB }
+            ToolsSubView.REPORTS -> ReportStudioScreen(core) { subView = ToolsSubView.HUB }
+            ToolsSubView.SAFE_MODE -> SafeModeRecoveryScreen(core) { subView = ToolsSubView.HUB }
+            ToolsSubView.BACKUP_SHARE -> BackupAndShareScreen(core) { subView = ToolsSubView.HUB }
+            ToolsSubView.THEME_STUDIO -> ThemeStudioScreen(core) { subView = ToolsSubView.HUB }
+            ToolsSubView.CLOUD_PLUGINS -> CloudAndPluginScreen(core) { subView = ToolsSubView.HUB }
         }
     }
 }
@@ -123,8 +143,10 @@ private fun ToolsHubContent(
     core: CoreEngine,
     c: Config,
     idle: Boolean,
+    busy: String?,
     onRequestNotifications: () -> Unit,
     onOpenGuide: () -> Unit,
+    onOpenHelpAbout: () -> Unit,
     pick: (Picker) -> Unit,
     onOpenSubView: (ToolsSubView) -> Unit
 ) {
@@ -132,10 +154,88 @@ private fun ToolsHubContent(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var ping by rememberSaveable { mutableStateOf("Not tested") }
+    var pinging by rememberSaveable { mutableStateOf(false) }
     val thermalState by core.telemetryThermal.thermalState.collectAsStateWithLifecycle()
     val netOvCfg by core.networkLab.overlayConfig.collectAsStateWithLifecycle()
+    val safeState by core.safeBackupShare.safeMode.collectAsStateWithLifecycle()
+    val ruleCount by core.automation.rules.collectAsStateWithLifecycle()
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Phase 4 Automation, Hybrid Advisor & Studio Hub
+        GlassCard(tint = NeonCyan, blurEnabled = false) {
+            Text(
+                "AUTOMATION, ADVISOR & STUDIO",
+                color = NeonCyan,
+                fontFamily = SpaceGroteskFamily,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "Rules with floating color-wave alerts, Hybrid Gemini + Offline Advisor, PDF/PNG reports, Safe Mode & Theme Studio.",
+                color = Dim,
+                fontSize = 11.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HubTile(
+                    "Automation Studio",
+                    "${ruleCount.count { it.enabled }} active · Wave alerts",
+                    Icons.Default.SmartButton,
+                    Neon,
+                    Modifier.weight(1f).testTag("hub_automation")
+                ) { onOpenSubView(ToolsSubView.AUTOMATION) }
+                HubTile(
+                    "Smart Advisor",
+                    "Gemini AI + Offline",
+                    Icons.Default.AutoAwesome,
+                    NeonCyan,
+                    Modifier.weight(1f).testTag("hub_advisor")
+                ) { onOpenSubView(ToolsSubView.ADVISOR) }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HubTile(
+                    "Report Studio",
+                    "PDF & AMOLED PNG",
+                    Icons.Default.PictureAsPdf,
+                    NeonYellow,
+                    Modifier.weight(1f).testTag("hub_reports")
+                ) { onOpenSubView(ToolsSubView.REPORTS) }
+                HubTile(
+                    "Safe Mode",
+                    if (safeState.safeModeActive) "SAFE MODE ON" else "Recovery Center",
+                    Icons.Default.Shield,
+                    if (safeState.safeModeActive) Danger else Amber,
+                    Modifier.weight(1f).testTag("hub_safemode")
+                ) { onOpenSubView(ToolsSubView.SAFE_MODE) }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HubTile(
+                    "Backup & Share",
+                    "JSON & Profile Codes",
+                    Icons.Default.Backup,
+                    ElectricBlue,
+                    Modifier.weight(1f).testTag("hub_backup_share")
+                ) { onOpenSubView(ToolsSubView.BACKUP_SHARE) }
+                HubTile(
+                    "Theme Studio",
+                    "AMOLED & Glass",
+                    Icons.Default.Palette,
+                    NeonPink,
+                    Modifier.weight(1f).testTag("hub_theme_studio")
+                ) { onOpenSubView(ToolsSubView.THEME_STUDIO) }
+            }
+            Spacer(Modifier.height(8.dp))
+            HubTile(
+                "Cloud Sync & Declarative Plugins",
+                "Optional opt-in sync architecture · Zero-DCL plugin registry",
+                Icons.Default.Cloud,
+                NeonPurple,
+                Modifier.fillMaxWidth().testTag("hub_cloud_plugins")
+            ) { onOpenSubView(ToolsSubView.CLOUD_PLUGINS) }
+        }
+
         // Phase 3 Analytics & Diagnostics Command Hub
         GlassCard(tint = Neon, blurEnabled = false) {
             Text(
@@ -260,7 +360,13 @@ private fun ToolsHubContent(
             Text("AOT Compile Games", color = Color.White, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold)
             Text("Precompiles game DEX code to reduce JIT stutter. Repeat after game updates.", color = Dim, fontSize = 12.sp)
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassButton("Compile", Modifier.weight(1f), NeonCyan, idle) { work.launch { booster.compileGames() } }
+                GlassButton(
+                    text = "Compile",
+                    modifier = Modifier.weight(1f),
+                    tint = NeonCyan,
+                    enabled = idle,
+                    loading = busy?.contains("Compil", ignoreCase = true) == true
+                ) { work.launch { booster.compileGames() } }
                 GlassButton("Undo", Modifier.weight(1f), enabled = idle) { work.launch { booster.resetCompile() } }
             }
             StatusPill(booster, "compile")
@@ -274,19 +380,44 @@ private fun ToolsHubContent(
                 if (c.net) work.launch { booster.setNet(true) }
             }
             Text(ping, color = NeonCyan, fontFamily = JetBrainsMonoFamily, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
-            GlassButton("Quick Test Endpoint Ping", Modifier.fillMaxWidth(), ElectricBlue, enabled = idle, icon = Icons.Default.NetworkCheck) {
+            GlassButton(
+                text = if (pinging) "Measuring Endpoint…" else "Quick Test Endpoint Ping",
+                modifier = Modifier.fillMaxWidth(),
+                tint = ElectricBlue,
+                enabled = idle && !pinging,
+                icon = Icons.Default.NetworkCheck,
+                loading = pinging
+            ) {
                 scope.launch {
+                    pinging = true
                     ping = "Testing…"
                     ping = booster.pingTest()
+                    pinging = false
                 }
             }
         }
 
-        GlassButton("Re-apply Active Boosts (After Reboot)", Modifier.fillMaxWidth(), Neon, idle, icon = Icons.Default.Refresh) {
+        GlassButton(
+            text = "Re-apply Active Boosts (After Reboot)",
+            modifier = Modifier.fillMaxWidth(),
+            tint = Neon,
+            enabled = idle,
+            icon = Icons.Default.Refresh,
+            loading = busy != null && !pinging
+        ) {
             work.launch { booster.reapply() }
         }
         Text("Modified system values in undo journal: ${booster.modifiedCount()}", color = Dim, fontSize = 12.sp)
-        Spacer(Modifier.height(4.dp))
+
+        // Discreet Help, Color Alert Legend & About footer (tucked unobtrusively at the very end)
+        GlassButton(
+            text = "Help · Color Wave Legend & About DXCFLIX STUDIO",
+            modifier = Modifier.fillMaxWidth().testTag("tools_footer_help_btn"),
+            tint = Color.White,
+            icon = Icons.AutoMirrored.Filled.HelpOutline,
+            onClick = onOpenHelpAbout
+        )
+        Spacer(Modifier.height(6.dp))
     }
 }
 

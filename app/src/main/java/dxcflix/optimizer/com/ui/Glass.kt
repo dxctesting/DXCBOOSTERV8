@@ -79,10 +79,12 @@ import androidx.compose.ui.unit.sp
 import android.graphics.RenderEffect as AndroidRenderEffect
 
 val LocalBackdrop = compositionLocalOf<GraphicsLayer?> { null }
+val LocalThemeStudio = compositionLocalOf { dxcflix.optimizer.com.phase4.ThemeStudioConfig() }
 
 /**
  * Fluid multi-neon liquid aurora field on pure AMOLED black.
  * Smoothly morphs colors per active tab with low-overhead GPU radial gradients.
+ * Respects Theme Studio surface tone and animation intensity.
  */
 @Composable
 fun Backdrop(
@@ -91,21 +93,43 @@ fun Backdrop(
     secondaryAccent: Color = NeonCyan,
     tertiaryAccent: Color = NeonPurple
 ) {
-    val c1 by animateColorAsState(primaryAccent, tween(480, easing = FastOutSlowInEasing), label = "c1")
-    val c2 by animateColorAsState(secondaryAccent, tween(480, easing = FastOutSlowInEasing), label = "c2")
-    val c3 by animateColorAsState(tertiaryAccent, tween(480, easing = FastOutSlowInEasing), label = "c3")
+    val themeCfg = LocalThemeStudio.current
+    val baseBg = when (themeCfg.surfaceTone) {
+        dxcflix.optimizer.com.phase4.SurfaceTone.AMOLED_BLACK -> AmoledBlack
+        dxcflix.optimizer.com.phase4.SurfaceTone.MIDNIGHT_SLATE -> Color(0xFF070B14)
+        dxcflix.optimizer.com.phase4.SurfaceTone.FROST_LIGHT -> Color(0xFF141B29)
+    }
+    val effectivePrimary = if (themeCfg.accentPreset == dxcflix.optimizer.com.phase4.AccentPreset.DEFAULT_AMOLED_NEON) {
+        primaryAccent
+    } else {
+        Color(themeCfg.accentPreset.colorLong)
+    }
+    val animMult = themeCfg.animationIntensity.speedMultiplier
+    val colorDur = if (animMult <= 0f) 1 else (480 / animMult).toInt().coerceIn(200, 900)
+    val c1 by animateColorAsState(effectivePrimary, tween(colorDur, easing = FastOutSlowInEasing), label = "c1")
+    val c2 by animateColorAsState(secondaryAccent, tween(colorDur, easing = FastOutSlowInEasing), label = "c2")
+    val c3 by animateColorAsState(tertiaryAccent, tween(colorDur, easing = FastOutSlowInEasing), label = "c3")
 
-    val infinite = rememberInfiniteTransition(label = "bg")
-    val t1 by infinite.animateFloat(
-        0f, 1f,
-        infiniteRepeatable(tween(14_000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "t1"
-    )
-    val t2 by infinite.animateFloat(
-        0f, 1f,
-        infiniteRepeatable(tween(19_000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "t2"
-    )
+    val t1: Float
+    val t2: Float
+    if (animMult > 0f) {
+        val infinite = rememberInfiniteTransition(label = "bg")
+        val a1 by infinite.animateFloat(
+            0f, 1f,
+            infiniteRepeatable(tween((14_000 / animMult).toInt(), easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "t1"
+        )
+        val a2 by infinite.animateFloat(
+            0f, 1f,
+            infiniteRepeatable(tween((19_000 / animMult).toInt(), easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "t2"
+        )
+        t1 = a1
+        t2 = a2
+    } else {
+        t1 = 0.35f
+        t2 = 0.45f
+    }
 
     Canvas(
         Modifier
@@ -115,7 +139,7 @@ fun Backdrop(
                 drawLayer(layer)
             }
     ) {
-        drawRect(AmoledBlack)
+        drawRect(baseBg)
         fun blob(color: Color, x: Float, y: Float, r: Float) {
             val c = Offset(size.width * x, size.height * y)
             val radius = size.width * r
@@ -191,29 +215,37 @@ fun Modifier.liquidGlass(
     blurEnabled: Boolean = true
 ): Modifier {
     val backdrop = LocalBackdrop.current
+    val themeCfg = LocalThemeStudio.current
     val shape = RoundedCornerShape(corner)
     val layer = rememberGraphicsLayer()
     val density = LocalDensity.current
     var position by remember { mutableStateOf(Offset.Zero) }
-    val lens = remember(blurEnabled) {
-        if (blurEnabled && Build.VERSION.SDK_INT >= 33) runCatching { Lens() }.getOrNull() else null
+    val effectiveBlur = blurEnabled &&
+        themeCfg.cardStyle == dxcflix.optimizer.com.phase4.CardStyleMode.LIQUID_GLASS
+    val glassAlphaScale = (themeCfg.glassTransparency / 0.84f).coerceIn(0.55f, 1.15f)
+    val lens = remember(effectiveBlur) {
+        if (effectiveBlur && Build.VERSION.SDK_INT >= 33) runCatching { Lens() }.getOrNull() else null
     }
     val blurPx = with(density) { 24.dp.toPx() }
     val cornerPx = with(density) { corner.toPx() }
     val depthPx = with(density) { 16.dp.toPx() }
-    val fallbackBlurEffect = remember(blurEnabled, blurPx) {
-        if (blurEnabled && Build.VERSION.SDK_INT in 31..32) {
+    val fallbackBlurEffect = remember(effectiveBlur, blurPx) {
+        if (effectiveBlur && Build.VERSION.SDK_INT in 31..32) {
             AndroidRenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP).asComposeRenderEffect()
         } else {
             null
         }
+    }
+    val borderWidth = when (themeCfg.cardStyle) {
+        dxcflix.optimizer.com.phase4.CardStyleMode.OUTLINED_AMOLED -> 1.35.dp
+        else -> 0.95.dp
     }
 
     return this
         .onGloballyPositioned { position = it.positionInRoot() }
         .clip(shape)
         .drawBehind {
-            if (blurEnabled && backdrop != null && Build.VERSION.SDK_INT >= 31 && size.minDimension >= 1f) {
+            if (effectiveBlur && backdrop != null && Build.VERSION.SDK_INT >= 31 && size.minDimension >= 1f) {
                 layer.renderEffect = if (Build.VERSION.SDK_INT >= 33 && lens != null) {
                     lens.effect(size.width, size.height, cornerPx, depthPx, blurPx)
                 } else {
@@ -225,15 +257,20 @@ fun Modifier.liquidGlass(
                 }
                 drawLayer(layer)
                 // Smoked obsidian dark glass core so vivid neon colors pop without milky wash
-                drawRect(Color(0xFF04060B).copy(alpha = 0.54f))
+                drawRect(Color(0xFF04060B).copy(alpha = (0.54f * glassAlphaScale).coerceIn(0.32f, 0.88f)))
             } else {
+                val baseTop = if (themeCfg.cardStyle == dxcflix.optimizer.com.phase4.CardStyleMode.DEEP_OBSIDIAN) {
+                    Color(0xFF06080E)
+                } else {
+                    Color(0xFF0B101A)
+                }
                 // Deep iOS 27 smoked obsidian glass surface for zero-lag lists & crisp AMOLED contrast
                 drawRect(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xFF0B101A).copy(alpha = 0.82f),
-                            Color(0xFF060910).copy(alpha = 0.76f),
-                            Color(0xFF030509).copy(alpha = 0.88f)
+                            baseTop.copy(alpha = (0.82f * glassAlphaScale).coerceIn(0.55f, 0.96f)),
+                            Color(0xFF060910).copy(alpha = (0.76f * glassAlphaScale).coerceIn(0.50f, 0.94f)),
+                            Color(0xFF030509).copy(alpha = (0.88f * glassAlphaScale).coerceIn(0.60f, 0.98f))
                         )
                     )
                 )
@@ -269,7 +306,7 @@ fun Modifier.liquidGlass(
             )
         }
         .border(
-            0.95.dp,
+            borderWidth,
             Brush.linearGradient(
                 listOf(
                     if (tint == Color.White) Color.White.copy(alpha = 0.30f) else tint.copy(alpha = 0.58f),
@@ -298,6 +335,60 @@ fun GlassCard(
     )
 }
 
+/**
+ * Bi-directional sweeping neon wave bar used both in Automation/Help previews
+ * and as the sleek slim progress loader underneath active GlassButtons.
+ */
+@Composable
+fun NeonWavePreviewBar(
+    color: Color,
+    modifier: Modifier = Modifier,
+    height: Dp = 3.dp
+) {
+    val animMult = LocalThemeStudio.current.animationIntensity.speedMultiplier
+    val phase: Float = if (animMult > 0f) {
+        val infinite = rememberInfiniteTransition(label = "waveBar")
+        val p by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween((1050 / animMult).toInt().coerceIn(550, 1800), easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "wavePhase"
+        )
+        p
+    } else {
+        0.5f
+    }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(CircleShape)
+    ) {
+        val h = size.height
+        val w = size.width
+        drawRoundRect(
+            color = color.copy(alpha = 0.22f),
+            cornerRadius = CornerRadius(h / 2f, h / 2f)
+        )
+        val segW = (w * 0.40f).coerceAtLeast(h * 3f)
+        val left = (w - segW) * phase
+        drawRoundRect(
+            brush = Brush.horizontalGradient(
+                colors = listOf(Color.Transparent, color, Color.White.copy(alpha = 0.90f), color, Color.Transparent),
+                startX = left,
+                endX = left + segW
+            ),
+            topLeft = Offset(left, 0f),
+            size = Size(segW, h),
+            cornerRadius = CornerRadius(h / 2f, h / 2f)
+        )
+    }
+}
+
 @Composable
 fun GlassButton(
     text: String,
@@ -305,12 +396,14 @@ fun GlassButton(
     tint: Color = Color.White,
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    loading: Boolean = false,
     onClick: () -> Unit
 ) {
+    val themeCfg = LocalThemeStudio.current
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.93f else 1f,
+        targetValue = if (pressed && themeCfg.animationIntensity.speedMultiplier > 0f) 0.95f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
@@ -318,11 +411,12 @@ fun GlassButton(
         label = "press"
     )
     val glowAlpha by animateFloatAsState(
-        targetValue = if (pressed) 0.30f else 0.11f,
+        targetValue = if (pressed || loading) 0.28f else 0.11f,
         animationSpec = tween(140),
         label = "glow"
     )
-    val fg = if (!enabled) Dim else if (tint == Color.White) Color(0xFFF5F8FC) else tint
+    val fg = if (!enabled && !loading) Dim else if (tint == Color.White) Color(0xFFF5F8FC) else tint
+    val loaderColor = if (tint == Color.White) Neon else tint
     val btnShape = RoundedCornerShape(18.dp)
     Box(
         modifier
@@ -359,13 +453,15 @@ fun GlassButton(
             .clickable(
                 interactionSource = source,
                 indication = ripple(color = tint.copy(alpha = 0.45f)),
-                enabled = enabled,
+                enabled = enabled && !loading,
                 onClick = onClick
-            )
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            ),
         contentAlignment = Alignment.Center
     ) {
         Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
@@ -381,6 +477,16 @@ fun GlassButton(
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+        // Sleek iOS 27 slim neon loading bar anchored cleanly along the bottom edge when applying
+        if (loading) {
+            NeonWavePreviewBar(
+                color = loaderColor,
+                height = 3.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
             )
         }
     }

@@ -146,6 +146,7 @@ internal val work = CoroutineScope(
 fun Root(core: CoreEngine, onRequestNotifications: () -> Unit) {
     val booster = core.performanceEngine
     val config by core.store.config.collectAsStateWithLifecycle()
+    val themeCfg by core.themeStudio.config.collectAsStateWithLifecycle()
     val state by core.shizuku.state.collectAsStateWithLifecycle()
     val busy by booster.busy.collectAsStateWithLifecycle()
     val launching by booster.launching.collectAsStateWithLifecycle()
@@ -154,13 +155,18 @@ fun Root(core: CoreEngine, onRequestNotifications: () -> Unit) {
     var picker by remember { mutableStateOf(Picker.NONE) }
     var showReport by rememberSaveable { mutableStateOf(false) }
     var showGuide by rememberSaveable { mutableStateOf(false) }
+    var showHelpAbout by rememberSaveable { mutableStateOf(false) }
     var showDeviceModal by rememberSaveable { mutableStateOf(false) }
     var editingProfilePkg by rememberSaveable { mutableStateOf<String?>(null) }
 
     val backdrop = rememberGraphicsLayer()
     val uiStrings = remember(config.language) { stringsFor(config.language) }
 
-    CompositionLocalProvider(LocalBackdrop provides backdrop, LocalStrings provides uiStrings) {
+    CompositionLocalProvider(
+        LocalBackdrop provides backdrop,
+        LocalStrings provides uiStrings,
+        LocalThemeStudio provides themeCfg
+    ) {
         Box(Modifier.fillMaxSize().background(AmoledBlack)) {
             Backdrop(
                 layer = backdrop,
@@ -183,7 +189,8 @@ fun Root(core: CoreEngine, onRequestNotifications: () -> Unit) {
                         val next = if (config.language == AppLanguage.EN) AppLanguage.SI else AppLanguage.EN
                         core.store.update { it.copy(language = next) }
                     },
-                    onOpenGuide = { showGuide = true }
+                    onOpenGuide = { showGuide = true },
+                    onOpenHelpAbout = { showHelpAbout = true }
                 )
                 Text(
                     busy?.let { "● $it…" } ?: " ",
@@ -215,7 +222,7 @@ fun Root(core: CoreEngine, onRequestNotifications: () -> Unit) {
                             Page.BOOST -> BoostPage(
                                 core = core,
                                 c = config,
-                                idle = busy == null,
+                                busy = busy,
                                 onOpenDeviceModal = { showDeviceModal = true },
                                 onEditProfile = { editingProfilePkg = it },
                                 report = { showReport = true },
@@ -231,8 +238,10 @@ fun Root(core: CoreEngine, onRequestNotifications: () -> Unit) {
                                 core = core,
                                 c = config,
                                 idle = busy == null,
+                                busy = busy,
                                 onRequestNotifications = onRequestNotifications,
                                 onOpenGuide = { showGuide = true },
+                                onOpenHelpAbout = { showHelpAbout = true },
                                 pick = { picker = it }
                             )
                             Page.LOGS -> LogsPage(
@@ -248,6 +257,11 @@ fun Root(core: CoreEngine, onRequestNotifications: () -> Unit) {
             launching?.let { LaunchPopup(booster, it) }
             if (showReport) ReportPopup(booster) { showReport = false }
             if (showGuide) ShizukuGuideModal(core) { showGuide = false }
+            if (showHelpAbout) HiddenHelpAndAboutModal(
+                core = core,
+                onOpenShizukuGuide = { showGuide = true },
+                onDismiss = { showHelpAbout = false }
+            )
             if (showDeviceModal) DeviceCapabilityModal(core) { showDeviceModal = false }
         }
 
@@ -417,7 +431,8 @@ private fun TopBar(
     state: ShizukuState,
     language: AppLanguage,
     onToggleLanguage: () -> Unit,
-    onOpenGuide: () -> Unit
+    onOpenGuide: () -> Unit,
+    onOpenHelpAbout: () -> Unit
 ) {
     val color = when (state) {
         ShizukuState.CONNECTED -> Neon
@@ -480,8 +495,9 @@ private fun TopBar(
             Text(language.shortLabel, color = NeonCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
 
-        IconButton(onClick = onOpenGuide, modifier = Modifier.testTag("shizuku_guide_button")) {
-            Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "Shizuku Setup Guide", tint = NeonCyan, modifier = Modifier.size(20.dp))
+        // Discreet Help, Color Alert Legend & About modal trigger
+        IconButton(onClick = onOpenHelpAbout, modifier = Modifier.testTag("help_legend_button")) {
+            Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "Help & Color Alert Legend", tint = NeonCyan, modifier = Modifier.size(20.dp))
         }
 
         Row(
@@ -559,29 +575,110 @@ private fun Metric(title: String, value: String, note: String, accent: Color) {
 private fun BoostPage(
     core: CoreEngine,
     c: Config,
-    idle: Boolean,
+    busy: String?,
     onOpenDeviceModal: () -> Unit,
     onEditProfile: (String) -> Unit,
     report: () -> Unit,
     pick: (Picker) -> Unit
 ) {
+    val idle = busy == null
     val s = LocalStrings.current
     val booster = core.performanceEngine
     val context = LocalContext.current
+    val safeMode by core.safeBackupShare.safeMode.collectAsStateWithLifecycle()
     val supportedRates = remember { booster.supportedRefreshRates() }
 
     var showPerformanceWarning by rememberSaveable { mutableStateOf(false) }
     var pendingDeepStopAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var applyingPreset by remember { mutableStateOf<PerformanceMode?>(null) }
+    var presetReport by rememberSaveable { mutableStateOf("") }
+
+    fun applyOneTapPreset(mode: PerformanceMode) {
+        if (safeMode.safeModeActive) {
+            presetReport = "Blocked: Safe Mode is active. Disable Safe Mode first."
+            return
+        }
+        applyingPreset = mode
+        work.launch {
+            val shizukuOk = core.shizuku.state.value == ShizukuState.CONNECTED
+            val applied = mutableListOf<String>()
+            val skipped = mutableListOf<String>()
+            booster.setPerformanceMode(mode)
+            applied += "${mode.name} preset saved"
+            if (shizukuOk) {
+                booster.setPerf(true)
+                applied += "Performance engine ON"
+                if (mode != PerformanceMode.BALANCED) {
+                    booster.setTouch(true, if (mode == PerformanceMode.PERFORMANCE) Tier.ULTRA else Tier.HIGH)
+                    applied += "Touch preset applied"
+                }
+            } else {
+                skipped += "System shell tweaks (Shizuku offline)"
+            }
+            if (core.permissions.hasDndPolicyAccess()) {
+                if (mode == PerformanceMode.PERFORMANCE) {
+                    core.gamingFocus.enableDnd(null, "One-Tap ${mode.name}", strictAlarmsOnly = false)
+                    applied += "Gaming Focus DND ON"
+                }
+            } else if (mode == PerformanceMode.PERFORMANCE) {
+                skipped += "Gaming Focus DND (grant DND access)"
+            }
+            core.automation.emitAlert(
+                dxcflix.optimizer.com.phase4.FloatingAlertType.PROFILE_BOOST_ACTIVE,
+                "One-Tap ${mode.name} Gaming Preset applied"
+            )
+            presetReport = "Applied: ${applied.joinToString()}." +
+                if (skipped.isNotEmpty()) " Skipped: ${skipped.joinToString()}." else ""
+            applyingPreset = null
+        }
+    }
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SpecStrip(onTapDetails = onOpenDeviceModal)
+
+        // Phase 4 Section C: One-Tap Gaming Presets (uses existing 3 PerformanceMode profiles — zero duplicates)
+        GlassCard(tint = Neon, blurEnabled = false) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("ONE-TAP GAMING PRESETS", color = Neon, fontFamily = SpaceGroteskFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                AccentBadge(c.performanceMode.name, Neon)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassButton(
+                    text = "Balanced",
+                    modifier = Modifier.weight(1f).testTag("preset_balanced_btn"),
+                    tint = if (c.performanceMode == PerformanceMode.BALANCED) NeonCyan else Color.White,
+                    enabled = idle && applyingPreset == null,
+                    loading = applyingPreset == PerformanceMode.BALANCED
+                ) { applyOneTapPreset(PerformanceMode.BALANCED) }
+                GlassButton(
+                    text = "High",
+                    modifier = Modifier.weight(1f).testTag("preset_high_btn"),
+                    tint = if (c.performanceMode == PerformanceMode.HIGH) Neon else Color.White,
+                    enabled = idle && applyingPreset == null,
+                    loading = applyingPreset == PerformanceMode.HIGH
+                ) { applyOneTapPreset(PerformanceMode.HIGH) }
+                GlassButton(
+                    text = "Perform",
+                    modifier = Modifier.weight(1f).testTag("preset_performance_btn"),
+                    tint = if (c.performanceMode == PerformanceMode.PERFORMANCE) NeonOrange else Color.White,
+                    enabled = idle && applyingPreset == null,
+                    loading = applyingPreset == PerformanceMode.PERFORMANCE
+                ) { applyOneTapPreset(PerformanceMode.PERFORMANCE) }
+            }
+            if (presetReport.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(presetReport, color = NeonCyan, fontSize = 11.sp)
+            }
+        }
 
         GlassButton(
             text = s.boostAll,
             modifier = Modifier.fillMaxWidth().testTag("boost_all_button"),
             tint = Neon,
             enabled = idle,
-            icon = Icons.Default.Bolt
+            icon = Icons.Default.Bolt,
+            loading = busy?.contains("Boost", ignoreCase = true) == true
         ) {
             if (c.deepClean) {
                 pendingDeepStopAction = { work.launch { booster.boostAll() } }
@@ -698,7 +795,14 @@ private fun BoostPage(
                 GlassButton("${s.whitelist} (${(c.whitelist + c.added).size})", Modifier.weight(1f), NeonCyan, icon = Icons.Default.Security) {
                     pick(Picker.WHITELIST)
                 }
-                GlassButton(s.cleanNow, Modifier.weight(1f), NeonOrange, idle, icon = Icons.Default.CleaningServices) {
+                GlassButton(
+                    text = s.cleanNow,
+                    modifier = Modifier.weight(1f),
+                    tint = NeonOrange,
+                    enabled = idle,
+                    icon = Icons.Default.CleaningServices,
+                    loading = busy?.contains("Clean", ignoreCase = true) == true
+                ) {
                     if (c.deepClean) {
                         pendingDeepStopAction = { work.launch { booster.cleanNow() } }
                     } else {
@@ -760,7 +864,8 @@ private fun BoostPage(
             modifier = Modifier.fillMaxWidth().testTag("reset_default_button"),
             tint = Danger,
             enabled = idle,
-            icon = Icons.Default.Refresh
+            icon = Icons.Default.Refresh,
+            loading = busy?.contains("Reset", ignoreCase = true) == true
         ) { work.launch { booster.resetAll() } }
         StatusPill(booster, "reset")
 
@@ -776,7 +881,7 @@ private fun BoostPage(
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text("DXCFLIX STUDIO", color = Color.White, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text("All features free & unlocked · Phase 1 Engine", color = Dim, fontSize = 11.sp)
+                    Text("All features free & unlocked · v1.5.0 Final", color = Dim, fontSize = 11.sp)
                 }
             }
             Spacer(Modifier.height(10.dp))

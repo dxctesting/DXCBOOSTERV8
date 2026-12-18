@@ -62,24 +62,25 @@ jobs:
       - name: Prepare single downloadable APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/DXCBOOSTER-Phase3.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/DXCBOOSTER-Phase4.apk
 
       - name: Upload DXCBOOSTER APK (Actions Artifact)
         uses: actions/upload-artifact@v4
         with:
-          name: DXCBOOSTER-APK
-          path: dist/DXCBOOSTER-Phase3.apk
+          name: DXCBOOSTER-Phase4-APK
+          path: dist/DXCBOOSTER-Phase4.apk
           if-no-files-found: error
 
       - name: Publish direct APK download to GitHub Releases
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: dxcbooster-phase3
-          name: DXCBOOSTER Phase 3 APK
+          tag_name: dxcbooster-phase4
+          name: DXCBOOSTER Phase 4 Final (v1.5.0)
           body: |
-            Automated DXCBOOSTER Phase 3 build from GitHub Actions.
-            Download `DXCBOOSTER-Phase3.apk` directly on your Android phone and install.
-          files: dist/DXCBOOSTER-Phase3.apk
+            Automated DXCBOOSTER Phase 4 Final release from GitHub Actions.
+            Includes Automation Studio with Floating Color Wave Alerts, Quick Settings Tiles, One-Tap Gaming Presets, Safe Mode & Recovery Center, Backup & Script-Free Profile Sharing, DXC Report Studio (PDF/PNG), Theme Studio, Cloud Sync Architecture, Zero-DCL Plugin Registry, and Hybrid Gemini AI + Offline Performance Advisor.
+            Download `DXCBOOSTER-Phase4.apk` directly on your Android phone and install.
+          files: dist/DXCBOOSTER-Phase4.apk
           fail_on_unmatched_files: true
           make_latest: true

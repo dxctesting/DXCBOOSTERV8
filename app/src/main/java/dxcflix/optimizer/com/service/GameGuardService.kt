@@ -61,9 +61,11 @@ class GameGuardService : Service() {
         var last = ""
 
         while (scope.isActive) {
+            if (core.safeBackupShare.safeMode.value.safeModeActive) break
             val config = booster.store.config.value
             val hasFloatingGames = core.gameLibrary.games.value.any { it.floating.enabled || it.focus.dndEnabled }
-            if (!config.autoSession && !config.thermal && !hasFloatingGames && detector.activeSession.value == null) break
+            val hasAutoRules = core.automation.rules.value.any { it.enabled }
+            if (!config.autoSession && !config.thermal && !hasFloatingGames && !hasAutoRules && detector.activeSession.value == null) break
 
             val stats = readStats(this)
             if (config.thermal && stats.tempC >= LIMIT_C) {
@@ -71,8 +73,14 @@ class GameGuardService : Service() {
                 booster.setThermal(false)
             }
             detector.updatePeakTemp(stats.tempC)
+            core.automation.evaluateLiveConditions(
+                batteryPercent = stats.batteryPercent.takeIf { it >= 0 } ?: 100,
+                tempC = stats.tempC,
+                networkUnstable = stats.networkStatus == "Offline",
+                safeModeActive = false
+            )
 
-            if (config.autoSession || hasFloatingGames) {
+            if (config.autoSession || hasFloatingGames || hasAutoRules) {
                 val top = detector.detectForegroundPackage(booster)
                 val tracked = core.gameLibrary.allTrackedPackages() + config.customApp
                 val isGame = top != null && top in tracked
@@ -81,21 +89,26 @@ class GameGuardService : Service() {
                     away = 0
                     if (activeGamePkg != top) {
                         if (activeGamePkg != null) {
+                            val prevPkg = activeGamePkg!!
                             FloatingOverlayService.stop(this)
                             detector.endTrackedSession("Switched game")
                             booster.endSession()
+                            core.automation.onGameClosed(prevPkg, safeModeActive = false)
                         }
                         activeGamePkg = top
                         val session = detector.startTrackedSession(top)
                         if (config.autoSession) booster.startSession(top)
+                        core.automation.onGameOpened(top, safeModeActive = false)
                         if (session.floatingActive) {
                             FloatingOverlayService.startForGame(this, top)
                         }
                     }
                 } else if (activeGamePkg != null && top != null && top != packageName && ++away >= 3) {
+                    val closedPkg = activeGamePkg!!
                     FloatingOverlayService.stop(this)
                     detector.endTrackedSession("Exited to $top")
                     booster.endSession()
+                    core.automation.onGameClosed(closedPkg, safeModeActive = false)
                     activeGamePkg = null
                 }
             }

@@ -60,6 +60,28 @@
                 android:value="Optional floating real-time network latency, jitter, and status monitor" />
         </service>
 
+        <service
+            android:name=".service.QuickBoostTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat"
+            android:label="DXC Quick Boost"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".service.GamingFocusTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat"
+            android:label="Gaming Focus"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"
