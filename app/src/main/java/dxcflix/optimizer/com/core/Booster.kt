@@ -297,6 +297,22 @@ class Booster(
         summary("touch", onOff("Touch Speed ${tier.name}", on), before, skippedBefore)
     }
 
+    suspend fun setTier(tier: Tier) = task("Touch Speed ${tier.name}") {
+        val wasEnabled = config.touch
+        if (wasEnabled && !ready(Tag.TOUCH)) return@task offline("touch")
+        store.update { it.copy(tier = tier) }
+        if (wasEnabled) {
+            val before = log.failures
+            val skippedBefore = log.skipped
+            engine.release("TOUCH", Tag.TOUCH)
+            engine.apply("TOUCH", Tag.TOUCH, touchTweaks(tier))
+            store.update { it.copy(touch = true, tier = tier) }
+            summary("touch", "Touch Speed ${tier.name} applied", before, skippedBefore)
+        } else {
+            notify("touch", "Touch preset ${tier.name} selected")
+        }
+    }
+
     suspend fun setPerf(on: Boolean) = task("Performance & FPS") {
         if (!ready(Tag.PERF)) return@task offline("perf")
         val before = log.failures

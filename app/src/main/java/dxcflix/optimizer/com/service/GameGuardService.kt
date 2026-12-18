@@ -26,7 +26,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** Watches for target games and guards battery temperature. */
+/**
+ * Watches for target games (dual-path Shizuku + UsageStats fallback),
+ * guards battery temperature, coordinates Gaming Focus DND auto-restore,
+ * and activates/stops the Universal Floating Overlay strictly for enabled games.
+ */
 class GameGuardService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -40,48 +44,73 @@ class GameGuardService : Service() {
             NotificationChannel(CHANNEL, getString(R.string.notification_channel_guard), NotificationManager.IMPORTANCE_LOW)
         )
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(1, notification("Starting"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            startForeground(1, notification("Watching"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
-            startForeground(1, notification("Starting"))
+            startForeground(1, notification("Watching"))
         }
         if (job == null) job = scope.launch { monitor(manager) }
         return START_STICKY
     }
 
     private suspend fun monitor(manager: NotificationManager) {
-        val booster = (application as App).booster
-        var inGame = false
+        val core = (application as App).core
+        val booster = core.performanceEngine
+        val detector = core.sessionDetector
+        var activeGamePkg: String? = null
         var away = 0
         var last = ""
+
         while (scope.isActive) {
             val config = booster.store.config.value
-            if (!config.autoSession && !config.thermal) break
+            val hasFloatingGames = core.gameLibrary.games.value.any { it.floating.enabled || it.focus.dndEnabled }
+            if (!config.autoSession && !config.thermal && !hasFloatingGames && detector.activeSession.value == null) break
+
             val stats = readStats(this)
             if (config.thermal && stats.tempC >= LIMIT_C) {
                 booster.log.log(Tag.GUARD, Status.WARN, "Battery ${stats.tempC}°C: thermal override switched off")
                 booster.setThermal(false)
             }
-            if (config.autoSession) {
-                val top = booster.foregroundPackage()
-                val isGame = top != null && (top in config.games || top == config.customApp)
-                if (isGame) {
+            detector.updatePeakTemp(stats.tempC)
+
+            if (config.autoSession || hasFloatingGames) {
+                val top = detector.detectForegroundPackage(booster)
+                val tracked = core.gameLibrary.allTrackedPackages() + config.customApp
+                val isGame = top != null && top in tracked
+
+                if (isGame && top != null) {
                     away = 0
-                    if (!inGame) {
-                        booster.startSession(top)
-                        inGame = true
+                    if (activeGamePkg != top) {
+                        if (activeGamePkg != null) {
+                            FloatingOverlayService.stop(this)
+                            detector.endTrackedSession("Switched game")
+                            booster.endSession()
+                        }
+                        activeGamePkg = top
+                        val session = detector.startTrackedSession(top)
+                        if (config.autoSession) booster.startSession(top)
+                        if (session.floatingActive) {
+                            FloatingOverlayService.startForGame(this, top)
+                        }
                     }
-                } else if (inGame && top != null && ++away >= 3) {
+                } else if (activeGamePkg != null && top != null && top != packageName && ++away >= 3) {
+                    FloatingOverlayService.stop(this)
+                    detector.endTrackedSession("Exited to $top")
                     booster.endSession()
-                    inGame = false
+                    activeGamePkg = null
                 }
             }
-            val text = "${if (inGame) "Boosting" else "Watching"} · ${stats.tempC}°C · ${stats.freePercent}% RAM free"
+
+            val label = activeGamePkg?.let { core.gameLibrary.find(it)?.name ?: it }
+            val text = "${if (label != null) "Playing $label" else "Watching"} · ${stats.tempC}°C · ${stats.freePercent}% RAM free"
             if (text != last) {
                 manager.notify(1, notification(text))
                 last = text
             }
-            delay(4000)
+            delay(3000)
         }
+
+        FloatingOverlayService.stop(this)
+        detector.endTrackedSession("Guard stopped")
         booster.endSession()
         job = null
         stopSelf()

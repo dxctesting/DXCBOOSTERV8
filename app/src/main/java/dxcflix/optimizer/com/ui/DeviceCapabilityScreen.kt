@@ -182,6 +182,10 @@ fun PermissionManagerCard(
                                 }
                                 core.permissions.refresh()
                             }
+                            "overlay" -> core.permissions.openOverlaySettings(context)
+                            "usage_stats" -> core.permissions.openUsageAccessSettings(context)
+                            "dnd_policy" -> core.permissions.openDndPolicySettings(context)
+                            "write_settings" -> core.permissions.openWriteSettings(context)
                             "notifications" -> onRequestNotifications()
                             "battery_opt" -> core.permissions.openAppSettings(context)
                         }

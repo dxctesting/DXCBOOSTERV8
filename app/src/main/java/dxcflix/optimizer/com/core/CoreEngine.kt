@@ -1,13 +1,18 @@
 package dxcflix.optimizer.com.core
 
 import android.content.Context
+import dxcflix.optimizer.com.gaming.GameLibraryManager
+import dxcflix.optimizer.com.gaming.GameSessionDetector
+import dxcflix.optimizer.com.gaming.GamingFocusManager
+import dxcflix.optimizer.com.gaming.HudLayoutStore
+import dxcflix.optimizer.com.gaming.SensitivityManager
 import dxcflix.optimizer.com.module.ModuleManager
 import dxcflix.optimizer.com.shell.ShellEngine
 import dxcflix.optimizer.com.shell.ShizukuManager
 
 /**
- * Central modular application engine wiring independent subsystems with clean separation
- * between UI, business logic, system services, and local storage.
+ * Central modular application engine wiring Phase 1 & Phase 2 independent subsystems
+ * with clean separation between UI, business logic, system services, and local storage.
  */
 class CoreEngine(context: Context) {
     val logger = Logger(context)
@@ -19,6 +24,13 @@ class CoreEngine(context: Context) {
     val shellEngine = ShellEngine(context, shizuku, logger)
     val moduleManager = ModuleManager(context, shizuku, logger)
     val performanceEngine = Booster(context, shizuku, store, logger, packages)
+
+    // Phase 2 modular subsystems
+    val gameLibrary = GameLibraryManager(context, packages, store, shizuku, logger)
+    val hudLayouts = HudLayoutStore(context, logger)
+    val sensitivity = SensitivityManager(context, logger)
+    val gamingFocus = GamingFocusManager(context, permissions, logger)
+    val sessionDetector = GameSessionDetector(context, shizuku, permissions, gameLibrary, gamingFocus, logger)
 
     fun refreshRuntimeStatus() {
         shizuku.refresh()

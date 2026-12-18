@@ -5,6 +5,7 @@ import dxcflix.optimizer.com.core.AppLanguage
 
 data class UiStrings(
     val tabBoost: String,
+    val tabGames: String,
     val tabShell: String,
     val tabModules: String,
     val tabTools: String,
@@ -60,6 +61,7 @@ data class UiStrings(
 
 private val EnglishStrings = UiStrings(
     tabBoost = "Boost",
+    tabGames = "Games",
     tabShell = "Shell",
     tabModules = "Modules",
     tabTools = "Tools",
@@ -115,6 +117,7 @@ private val EnglishStrings = UiStrings(
 
 private val SinhalaStrings = UiStrings(
     tabBoost = "Boost",
+    tabGames = "Games",
     tabShell = "Shell",
     tabModules = "Modules",
     tabTools = "Tools",

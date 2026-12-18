@@ -127,6 +127,7 @@ import kotlin.math.roundToInt
 
 internal enum class Page(val icon: ImageVector, val accent: Color, val secondary: Color, val tertiary: Color) {
     BOOST(Icons.Default.Bolt, Neon, NeonCyan, ElectricBlue),
+    GAMES(Icons.Default.SportsEsports, NeonYellow, NeonOrange, NeonCyan),
     SHELL(Icons.Default.Terminal, NeonCyan, ElectricBlue, NeonPurple),
     MODULES(Icons.Default.Extension, NeonPurple, NeonMagenta, NeonPink),
     TOOLS(Icons.Default.Build, NeonOrange, NeonYellow, NeonCyan),
@@ -220,6 +221,7 @@ fun Root(core: CoreEngine, onRequestNotifications: () -> Unit) {
                                 report = { showReport = true },
                                 pick = { picker = it }
                             )
+                            Page.GAMES -> GamesPage(core = core)
                             Page.SHELL -> ShellPage(
                                 core = core,
                                 onModuleInstalled = { page = Page.MODULES }
@@ -304,6 +306,7 @@ private fun BottomGlassNav(page: Page, onSelect: (Page) -> Unit) {
     val s = LocalStrings.current
     fun label(p: Page) = when (p) {
         Page.BOOST -> s.tabBoost
+        Page.GAMES -> s.tabGames
         Page.SHELL -> s.tabShell
         Page.MODULES -> s.tabModules
         Page.TOOLS -> s.tabTools
@@ -390,7 +393,7 @@ private fun BottomGlassNav(page: Page, onSelect: (Page) -> Unit) {
                         text = label(p),
                         color = itemColor,
                         fontFamily = PlusJakartaFamily,
-                        fontSize = 10.sp,
+                        fontSize = 9.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
