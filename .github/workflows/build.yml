@@ -84,4 +84,5 @@ jobs:
           files: |
             dist/DXCBOOSTER-Phase1-release.apk
             dist/DXCBOOSTER-Phase1-debug.apk
+          fail_on_unmatched_files: true
           make_latest: true

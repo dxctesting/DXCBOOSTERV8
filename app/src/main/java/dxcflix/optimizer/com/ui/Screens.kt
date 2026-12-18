@@ -33,13 +33,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Report
 import androidx.compose.material.icons.filled.Security
@@ -106,7 +106,7 @@ internal enum class Page(val icon: ImageVector, val accent: Color, val secondary
     SHELL(Icons.Default.Terminal, NeonCyan, ElectricBlue, NeonPurple),
     MODULES(Icons.Default.Extension, NeonPurple, NeonMagenta, NeonPink),
     TOOLS(Icons.Default.Build, NeonOrange, NeonYellow, NeonCyan),
-    LOGS(Icons.Default.ReceiptLong, NeonPink, NeonCyan, NeonPurple)
+    LOGS(Icons.AutoMirrored.Filled.ReceiptLong, NeonPink, NeonCyan, NeonPurple)
 }
 
 internal enum class Picker { NONE, LAUNCH, WHITELIST, GAMES, PROFILE_GAME }

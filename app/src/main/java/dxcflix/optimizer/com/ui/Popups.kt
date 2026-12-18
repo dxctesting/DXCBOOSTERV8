@@ -28,7 +28,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
@@ -293,7 +293,7 @@ fun ShizukuGuideModal(core: CoreEngine, onClose: () -> Unit) {
                     text = if (diag.installed) "Open Shizuku" else "Get Shizuku",
                     modifier = Modifier.weight(1f).testTag("shizuku_guide_open"),
                     tint = NeonCyan,
-                    icon = Icons.Default.OpenInNew
+                    icon = Icons.AutoMirrored.Filled.OpenInNew
                 ) {
                     core.permissions.openShizukuOrDownload(context)
                 }

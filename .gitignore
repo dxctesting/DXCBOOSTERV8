@@ -1,8 +1,13 @@
 .gradle/
+.kotlin/
+.build-outputs/
 app/build/
 build/
+dist/
+public/
 .idea/
 .aistudio/
 *.iml
+*.zip
 local.properties
 .DS_Store

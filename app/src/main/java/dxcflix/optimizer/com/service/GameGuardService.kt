@@ -67,7 +67,7 @@ class GameGuardService : Service() {
                 if (isGame) {
                     away = 0
                     if (!inGame) {
-                        booster.startSession(top!!)
+                        booster.startSession(top)
                         inGame = true
                     }
                 } else if (inGame && top != null && ++away >= 3) {
