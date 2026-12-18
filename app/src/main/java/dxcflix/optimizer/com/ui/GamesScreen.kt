@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DashboardCustomize
 import androidx.compose.material.icons.filled.DoNotDisturbOn
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -86,7 +87,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-private enum class GamesSubView { LIBRARY, HUD_BUILDER, SENSITIVITY_STUDIO, FLOATING_FOCUS_HUB }
+private enum class GamesSubView { LIBRARY, HUD_BUILDER, SENSITIVITY_STUDIO, FLOATING_FOCUS_HUB, SESSION_HISTORY }
 
 @Composable
 fun GamesPage(core: CoreEngine) {
@@ -132,6 +133,7 @@ fun GamesPage(core: CoreEngine) {
                     onOpenHud = { subView = GamesSubView.HUD_BUILDER },
                     onOpenSensitivity = { subView = GamesSubView.SENSITIVITY_STUDIO },
                     onOpenFloatingHub = { subView = GamesSubView.FLOATING_FOCUS_HUB },
+                    onOpenSessionHistory = { subView = GamesSubView.SESSION_HISTORY },
                     onAddGame = { showAddGame = true },
                     onEditGame = { editingPkg = it.pkg },
                     onLaunchGame = { game ->
@@ -156,6 +158,10 @@ fun GamesPage(core: CoreEngine) {
                         subView = GamesSubView.LIBRARY
                         editingPkg = pkg
                     },
+                    onBack = { subView = GamesSubView.LIBRARY }
+                )
+                GamesSubView.SESSION_HISTORY -> SessionHistory2Screen(
+                    core = core,
                     onBack = { subView = GamesSubView.LIBRARY }
                 )
             }
@@ -210,6 +216,7 @@ private fun GamingLibraryContent(
     onOpenHud: () -> Unit,
     onOpenSensitivity: () -> Unit,
     onOpenFloatingHub: () -> Unit,
+    onOpenSessionHistory: () -> Unit,
     onAddGame: () -> Unit,
     onEditGame: (SmartGameEntry) -> Unit,
     onLaunchGame: (SmartGameEntry) -> Unit
@@ -319,6 +326,13 @@ private fun GamingLibraryContent(
                 onClick = onOpenFloatingHub
             )
         }
+        GlassButton(
+            text = "Gaming Session History 2.0 (${core.gameLibrary.allSessionRecords().size})",
+            modifier = Modifier.fillMaxWidth().testTag("open_session_history_btn"),
+            tint = NeonCyan,
+            icon = Icons.Default.History,
+            onClick = onOpenSessionHistory
+        )
 
         // Recently Played rail
         if (recent.isNotEmpty()) {

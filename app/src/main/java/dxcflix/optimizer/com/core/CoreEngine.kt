@@ -1,6 +1,10 @@
 package dxcflix.optimizer.com.core
 
 import android.content.Context
+import dxcflix.optimizer.com.analytics.DiagnosticsSensorsControllerEngine
+import dxcflix.optimizer.com.analytics.NetworkStabilityEngine
+import dxcflix.optimizer.com.analytics.RamStorageBenchmarkEngine
+import dxcflix.optimizer.com.analytics.TelemetryAndThermalEngine
 import dxcflix.optimizer.com.gaming.GameLibraryManager
 import dxcflix.optimizer.com.gaming.GameSessionDetector
 import dxcflix.optimizer.com.gaming.GamingFocusManager
@@ -11,7 +15,7 @@ import dxcflix.optimizer.com.shell.ShellEngine
 import dxcflix.optimizer.com.shell.ShizukuManager
 
 /**
- * Central modular application engine wiring Phase 1 & Phase 2 independent subsystems
+ * Central modular application engine wiring Phase 1, Phase 2 & Phase 3 independent subsystems
  * with clean separation between UI, business logic, system services, and local storage.
  */
 class CoreEngine(context: Context) {
@@ -32,8 +36,19 @@ class CoreEngine(context: Context) {
     val gamingFocus = GamingFocusManager(context, permissions, logger)
     val sessionDetector = GameSessionDetector(context, shizuku, permissions, gameLibrary, gamingFocus, logger)
 
+    // Phase 3 analytics, network, thermal, storage, benchmark & diagnostics subsystems
+    val telemetryThermal = TelemetryAndThermalEngine(context, permissions, sessionDetector, logger)
+    val networkLab = NetworkStabilityEngine(context, logger)
+    val ramStorageBenchmark = RamStorageBenchmarkEngine(
+        context, packages, permissions, store, shizuku, networkLab, logger
+    )
+    val diagnostics = DiagnosticsSensorsControllerEngine(
+        context, deviceCapabilities, permissions, shizuku, telemetryThermal, networkLab, ramStorageBenchmark, logger
+    )
+
     fun refreshRuntimeStatus() {
         shizuku.refresh()
         permissions.refresh()
+        networkLab.refreshSnapshot()
     }
 }

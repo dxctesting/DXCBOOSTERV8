@@ -173,7 +173,21 @@ class GameLibraryManager(
         upsert(current.copy(floating = transform(current.floating)))
     }
 
-    fun recordSession(pkg: String, startedAtMs: Long, endedAtMs: Long, peakTempC: Float) {
+    fun recordSession(
+        pkg: String,
+        startedAtMs: Long,
+        endedAtMs: Long,
+        peakTempC: Float,
+        batteryBeforePercent: Int = -1,
+        batteryAfterPercent: Int = -1,
+        startTempC: Float = 0f,
+        thermalStatus: String = "-",
+        ramFreeBeforeMb: Long = 0L,
+        ramFreeAfterMb: Long = 0L,
+        networkStatus: String = "Unknown",
+        avgLatencyMs: Int? = null,
+        floatingUsed: Boolean = false
+    ) {
         val current = find(pkg) ?: return
         val duration = (endedAtMs - startedAtMs).coerceAtLeast(1_000L)
         val record = GameSessionRecord(
@@ -182,9 +196,20 @@ class GameLibraryManager(
             endedAtMs = endedAtMs,
             durationMs = duration,
             peakTempC = peakTempC,
-            performanceMode = current.performanceMode
+            performanceMode = current.performanceMode,
+            gameName = current.name,
+            pkg = current.pkg,
+            batteryBeforePercent = batteryBeforePercent,
+            batteryAfterPercent = batteryAfterPercent,
+            startTempC = startTempC,
+            thermalStatus = thermalStatus,
+            ramFreeBeforeMb = ramFreeBeforeMb,
+            ramFreeAfterMb = ramFreeAfterMb,
+            networkStatus = networkStatus,
+            avgLatencyMs = avgLatencyMs,
+            floatingUsed = floatingUsed
         )
-        val nextHistory = (listOf(record) + current.sessionHistory).take(25)
+        val nextHistory = (listOf(record) + current.sessionHistory).take(40)
         upsert(
             current.copy(
                 lastPlayedAtMs = endedAtMs,
@@ -192,6 +217,48 @@ class GameLibraryManager(
                 sessionHistory = nextHistory
             )
         )
+    }
+
+    /** Returns all recorded gaming sessions across the entire library, newest first. */
+    fun allSessionRecords(): List<GameSessionRecord> = _games.value
+        .flatMap { game ->
+            game.sessionHistory.map { rec ->
+                if (rec.gameName.isBlank() || rec.pkg.isBlank()) {
+                    rec.copy(gameName = game.name, pkg = game.pkg)
+                } else rec
+            }
+        }
+        .sortedByDescending { it.endedAtMs }
+
+    /** Deletes a single gaming session record by package and session id. */
+    @Synchronized
+    fun deleteSessionRecord(pkg: String, sessionId: Long) {
+        val target = find(pkg) ?: return
+        val remaining = target.sessionHistory.filterNot { it.id == sessionId }
+        val latest = remaining.firstOrNull()
+        upsert(
+            target.copy(
+                sessionHistory = remaining,
+                lastPlayedAtMs = latest?.endedAtMs ?: 0L,
+                lastSessionDurationMs = latest?.durationMs ?: 0L
+            )
+        )
+        log.log(Tag.GAME, Status.OK, "Deleted session #$sessionId for ${target.name}")
+    }
+
+    /** Clears all recorded gaming session history across all games. */
+    @Synchronized
+    fun clearAllSessionHistory() {
+        val cleared = _games.value.map {
+            it.copy(
+                sessionHistory = emptyList(),
+                lastPlayedAtMs = 0L,
+                lastSessionDurationMs = 0L
+            )
+        }
+        persist(cleared)
+        _games.value = cleared
+        log.log(Tag.GAME, Status.OK, "Cleared all gaming session history records")
     }
 
     fun filterAndSort(query: String, sort: GameSort): List<SmartGameEntry> {
@@ -289,15 +356,25 @@ class GameLibraryManager(
                 val fo = g.focus
                 val hist = JSONArray().apply {
                     g.sessionHistory.forEach { r ->
-                        put(
-                            JSONObject()
-                                .put("id", r.id)
-                                .put("startedAtMs", r.startedAtMs)
-                                .put("endedAtMs", r.endedAtMs)
-                                .put("durationMs", r.durationMs)
-                                .put("peakTempC", r.peakTempC.toDouble())
-                                .put("mode", r.performanceMode.name)
-                        )
+                        val obj = JSONObject()
+                            .put("id", r.id)
+                            .put("startedAtMs", r.startedAtMs)
+                            .put("endedAtMs", r.endedAtMs)
+                            .put("durationMs", r.durationMs)
+                            .put("peakTempC", r.peakTempC.toDouble())
+                            .put("mode", r.performanceMode.name)
+                            .put("gameName", r.gameName.ifBlank { g.name })
+                            .put("pkg", r.pkg.ifBlank { g.pkg })
+                            .put("batteryBefore", r.batteryBeforePercent)
+                            .put("batteryAfter", r.batteryAfterPercent)
+                            .put("startTempC", r.startTempC.toDouble())
+                            .put("thermalStatus", r.thermalStatus)
+                            .put("ramFreeBeforeMb", r.ramFreeBeforeMb)
+                            .put("ramFreeAfterMb", r.ramFreeAfterMb)
+                            .put("networkStatus", r.networkStatus)
+                            .put("floatingUsed", r.floatingUsed)
+                        if (r.avgLatencyMs != null) obj.put("avgLatencyMs", r.avgLatencyMs)
+                        put(obj)
                     }
                 }
                 arr.put(
@@ -384,7 +461,18 @@ class GameLibraryManager(
                                         peakTempC = r.optDouble("peakTempC", 0.0).toFloat(),
                                         performanceMode = runCatching {
                                             PerformanceMode.valueOf(r.optString("mode", "HIGH"))
-                                        }.getOrDefault(PerformanceMode.HIGH)
+                                        }.getOrDefault(PerformanceMode.HIGH),
+                                        gameName = r.optString("gameName", o.optString("name", pkg)),
+                                        pkg = r.optString("pkg", pkg),
+                                        batteryBeforePercent = r.optInt("batteryBefore", -1),
+                                        batteryAfterPercent = r.optInt("batteryAfter", -1),
+                                        startTempC = r.optDouble("startTempC", 0.0).toFloat(),
+                                        thermalStatus = r.optString("thermalStatus", "-"),
+                                        ramFreeBeforeMb = r.optLong("ramFreeBeforeMb", 0L),
+                                        ramFreeAfterMb = r.optLong("ramFreeAfterMb", 0L),
+                                        networkStatus = r.optString("networkStatus", "Unknown"),
+                                        avgLatencyMs = if (r.has("avgLatencyMs")) r.optInt("avgLatencyMs") else null,
+                                        floatingUsed = r.optBoolean("floatingUsed", false)
                                     )
                                 )
                             }

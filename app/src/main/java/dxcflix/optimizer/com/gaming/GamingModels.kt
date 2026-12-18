@@ -72,7 +72,18 @@ data class GameSessionRecord(
     val endedAtMs: Long,
     val durationMs: Long,
     val peakTempC: Float,
-    val performanceMode: PerformanceMode
+    val performanceMode: PerformanceMode,
+    val gameName: String = "",
+    val pkg: String = "",
+    val batteryBeforePercent: Int = -1,
+    val batteryAfterPercent: Int = -1,
+    val startTempC: Float = 0f,
+    val thermalStatus: String = "-",
+    val ramFreeBeforeMb: Long = 0L,
+    val ramFreeAfterMb: Long = 0L,
+    val networkStatus: String = "Unknown",
+    val avgLatencyMs: Int? = null,
+    val floatingUsed: Boolean = false
 )
 
 /** Complete Smart Game Profile combining library metadata, launcher stats, HUD, floating, focus, touch & sensitivity. */
@@ -128,6 +139,11 @@ data class ActiveGameSession(
     val name: String,
     val startedAtMs: Long,
     val peakTempC: Float = 0f,
+    val startTempC: Float = 0f,
+    val batteryBeforePercent: Int = -1,
+    val ramFreeBeforeMb: Long = 0L,
+    val networkStatus: String = "Unknown",
+    val avgLatencyMs: Int? = null,
     val focusApplied: Boolean = false,
     val floatingActive: Boolean = false
 )

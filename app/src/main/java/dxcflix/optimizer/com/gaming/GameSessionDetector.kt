@@ -8,7 +8,7 @@ import dxcflix.optimizer.com.core.Logger
 import dxcflix.optimizer.com.core.PermissionManager
 import dxcflix.optimizer.com.core.Status
 import dxcflix.optimizer.com.core.Tag
-import dxcflix.optimizer.com.core.batteryTemp
+import dxcflix.optimizer.com.core.readStats
 import dxcflix.optimizer.com.shell.ShizukuManager
 import dxcflix.optimizer.com.shell.ShizukuState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -101,14 +101,19 @@ class GameSessionDetector(
 
         val game = library.find(pkg)
         val name = game?.name ?: pkg
-        val temp = batteryTemp(context)
+        val startStats = readStats(context)
         val focusRes = if (game != null) focus.applyForGame(game) else FocusResult(false, "")
         val floatCheck = checkFloatingEligibility(pkg)
         val session = ActiveGameSession(
             pkg = pkg,
             name = name,
             startedAtMs = System.currentTimeMillis(),
-            peakTempC = temp,
+            peakTempC = startStats.tempC,
+            startTempC = startStats.tempC,
+            batteryBeforePercent = startStats.batteryPercent,
+            ramFreeBeforeMb = startStats.freeMb,
+            networkStatus = startStats.networkStatus,
+            avgLatencyMs = null,
             focusApplied = focusRes.applied,
             floatingActive = floatCheck.allowed
         )
@@ -116,7 +121,7 @@ class GameSessionDetector(
         log.log(
             Tag.GAME,
             Status.OK,
-            "Game session started: $name (focus=${focusRes.applied}, floating=${floatCheck.allowed})"
+            "Game session started: $name (bat=${startStats.batteryPercent}%, ram=${startStats.freeMb}MB, net=${startStats.networkStatus}, float=${floatCheck.allowed})"
         )
         return session
     }
@@ -126,6 +131,12 @@ class GameSessionDetector(
         if (tempC > current.peakTempC) {
             _activeSession.value = current.copy(peakTempC = tempC)
         }
+    }
+
+    fun recordSessionLatency(latencyMs: Int) {
+        val current = _activeSession.value ?: return
+        val nextAvg = current.avgLatencyMs?.let { (it + latencyMs) / 2 } ?: latencyMs
+        _activeSession.value = current.copy(avgLatencyMs = nextAvg)
     }
 
     fun endTrackedSession(reason: String = "Exited game"): GameSessionRecord? {
@@ -138,9 +149,29 @@ class GameSessionDetector(
                 focus.restorePreviousSettings(reason)
             }
         }
-        library.recordSession(current.pkg, current.startedAtMs, endedAt, current.peakTempC)
+        val endStats = readStats(context)
+        val peak = maxOf(current.peakTempC, endStats.tempC)
+        library.recordSession(
+            pkg = current.pkg,
+            startedAtMs = current.startedAtMs,
+            endedAtMs = endedAt,
+            peakTempC = peak,
+            batteryBeforePercent = current.batteryBeforePercent,
+            batteryAfterPercent = endStats.batteryPercent,
+            startTempC = current.startTempC,
+            thermalStatus = endStats.thermal,
+            ramFreeBeforeMb = current.ramFreeBeforeMb,
+            ramFreeAfterMb = endStats.freeMb,
+            networkStatus = if (current.networkStatus != "Unknown") current.networkStatus else endStats.networkStatus,
+            avgLatencyMs = current.avgLatencyMs,
+            floatingUsed = current.floatingActive
+        )
         val durSec = ((endedAt - current.startedAtMs) / 1000L).coerceAtLeast(1L)
-        log.log(Tag.GAME, Status.OK, "Game session ended: ${current.name} (${durSec}s · peak ${current.peakTempC}°C)")
+        log.log(
+            Tag.GAME,
+            Status.OK,
+            "Game session ended: ${current.name} (${durSec}s · bat ${current.batteryBeforePercent}%→${endStats.batteryPercent}% · peak ${peak}°C)"
+        )
         return library.find(current.pkg)?.sessionHistory?.firstOrNull()
     }
 }

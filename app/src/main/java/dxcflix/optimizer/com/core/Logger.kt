@@ -19,7 +19,7 @@ import java.util.Locale
 
 enum class Status { OK, WARN, ERR }
 
-enum class Tag { TOUCH, RAM, PERF, NET, PRO, SHELL, MODULE, DEVICE, PERM, RESET, SHIZUKU, GUARD, GAME, HUD, FLOAT, FOCUS }
+enum class Tag { TOUCH, RAM, PERF, NET, PRO, SHELL, MODULE, DEVICE, PERM, RESET, SHIZUKU, GUARD, GAME, HUD, FLOAT, FOCUS, NETLAB, THERM, DIAG, BENCH, SCAN }
 
 data class LogEntry(val id: Long, val time: String, val tag: Tag, val status: Status, val message: String)
 

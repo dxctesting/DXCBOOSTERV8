@@ -3,6 +3,11 @@ package dxcflix.optimizer.com.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,34 +15,47 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.DeviceThermostat
+import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Report
+import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Timeline
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,6 +68,10 @@ import dxcflix.optimizer.com.core.Tag
 import dxcflix.optimizer.com.service.GameGuardService
 import kotlinx.coroutines.launch
 
+private enum class ToolsSubView {
+    HUB, TIMELINE, SESSIONS, NETWORK_LAB, BATTERY, THERMAL, RAM, STORAGE, BENCHMARK, DIAGNOSTICS, SENSORS, CONTROLLERS, HEALTH_SCAN
+}
+
 @Composable
 internal fun ToolsPage(
     core: CoreEngine,
@@ -59,13 +81,142 @@ internal fun ToolsPage(
     onOpenGuide: () -> Unit,
     pick: (Picker) -> Unit
 ) {
+    var subView by rememberSaveable { mutableStateOf(ToolsSubView.HUB) }
+
+    AnimatedContent(
+        targetState = subView,
+        transitionSpec = { fadeIn() togetherWith fadeOut() },
+        label = "toolsSubView"
+    ) { view ->
+        when (view) {
+            ToolsSubView.HUB -> ToolsHubContent(
+                core = core,
+                c = c,
+                idle = idle,
+                onRequestNotifications = onRequestNotifications,
+                onOpenGuide = onOpenGuide,
+                pick = pick,
+                onOpenSubView = { subView = it }
+            )
+            ToolsSubView.TIMELINE -> LiveTimelineScreen(core) { subView = ToolsSubView.HUB }
+            ToolsSubView.SESSIONS -> SessionHistory2Screen(core) { subView = ToolsSubView.HUB }
+            ToolsSubView.NETWORK_LAB -> NetworkStabilityLabScreen(core) { subView = ToolsSubView.HUB }
+            ToolsSubView.BATTERY -> BatteryIntelligenceScreen(core) { subView = ToolsSubView.HUB }
+            ToolsSubView.THERMAL -> ThermalControlScreen(core) { subView = ToolsSubView.HUB }
+            ToolsSubView.RAM -> RamIntelligenceScreen(
+                core = core,
+                onOpenProtectedApps = { pick(Picker.WHITELIST) },
+                onBack = { subView = ToolsSubView.HUB }
+            )
+            ToolsSubView.STORAGE -> StorageIntelligenceScreen(core) { subView = ToolsSubView.HUB }
+            ToolsSubView.BENCHMARK -> RealBenchmarkScreen(core) { subView = ToolsSubView.HUB }
+            ToolsSubView.DIAGNOSTICS -> DiagnosticLabScreen(core) { subView = ToolsSubView.HUB }
+            ToolsSubView.SENSORS -> SensorLabScreen(core) { subView = ToolsSubView.HUB }
+            ToolsSubView.CONTROLLERS -> ControllerCenterScreen(core) { subView = ToolsSubView.HUB }
+            ToolsSubView.HEALTH_SCAN -> HealthScanScreen(core) { subView = ToolsSubView.HUB }
+        }
+    }
+}
+
+@Composable
+private fun ToolsHubContent(
+    core: CoreEngine,
+    c: Config,
+    idle: Boolean,
+    onRequestNotifications: () -> Unit,
+    onOpenGuide: () -> Unit,
+    pick: (Picker) -> Unit,
+    onOpenSubView: (ToolsSubView) -> Unit
+) {
     val booster = core.performanceEngine
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var ping by rememberSaveable { mutableStateOf("Not tested") }
-    var confirmThermal by remember { mutableStateOf(false) }
+    val thermalState by core.telemetryThermal.thermalState.collectAsStateWithLifecycle()
+    val netOvCfg by core.networkLab.overlayConfig.collectAsStateWithLifecycle()
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Phase 3 Analytics & Diagnostics Command Hub
+        GlassCard(tint = Neon, blurEnabled = false) {
+            Text(
+                "ANALYTICS & DIAGNOSTICS HUB",
+                color = Neon,
+                fontFamily = SpaceGroteskFamily,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "Real Android telemetry, network stability, safe thermal control, storage & hardware labs — 100% free.",
+                color = Dim,
+                fontSize = 11.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            GlassButton(
+                text = "One-Tap Device Health Scan",
+                modifier = Modifier.fillMaxWidth().testTag("hub_health_scan_btn"),
+                tint = Neon,
+                icon = Icons.Default.HealthAndSafety
+            ) { onOpenSubView(ToolsSubView.HEALTH_SCAN) }
+
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HubTile("Live Timeline", "Charts & sensors", Icons.Default.Timeline, NeonCyan, Modifier.weight(1f).testTag("hub_timeline")) {
+                    onOpenSubView(ToolsSubView.TIMELINE)
+                }
+                HubTile("Session History", "Before / After 2.0", Icons.Default.History, NeonYellow, Modifier.weight(1f).testTag("hub_sessions")) {
+                    onOpenSubView(ToolsSubView.SESSIONS)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HubTile(
+                    "Network Lab",
+                    if (netOvCfg.enabled) "Widget ON · Probes" else "Latency & Jitter",
+                    Icons.Default.NetworkCheck,
+                    ElectricBlue,
+                    Modifier.weight(1f).testTag("hub_network")
+                ) { onOpenSubView(ToolsSubView.NETWORK_LAB) }
+                HubTile(
+                    "Safe Thermal",
+                    if (thermalState.appCoolingModeActive) "Cooling Mode ON" else "Alerts & History",
+                    Icons.Default.DeviceThermostat,
+                    NeonOrange,
+                    Modifier.weight(1f).testTag("hub_thermal")
+                ) { onOpenSubView(ToolsSubView.THERMAL) }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HubTile("Battery Intel", "Voltage & Drain", Icons.Default.BatteryChargingFull, Neon, Modifier.weight(1f).testTag("hub_battery")) {
+                    onOpenSubView(ToolsSubView.BATTERY)
+                }
+                HubTile("RAM Intel", "Deep Stop & Guard", Icons.Default.Memory, NeonCyan, Modifier.weight(1f).testTag("hub_ram")) {
+                    onOpenSubView(ToolsSubView.RAM)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HubTile("Storage Intel", "StatFs & SAF Scan", Icons.Default.Storage, NeonPurple, Modifier.weight(1f).testTag("hub_storage")) {
+                    onOpenSubView(ToolsSubView.STORAGE)
+                }
+                HubTile("Real Benchmark", "No fake scores", Icons.Default.Assessment, NeonYellow, Modifier.weight(1f).testTag("hub_benchmark")) {
+                    onOpenSubView(ToolsSubView.BENCHMARK)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HubTile("Diagnostic Lab", "System checks", Icons.Default.MonitorHeart, ElectricBlue, Modifier.weight(1f).testTag("hub_diagnostics")) {
+                    onOpenSubView(ToolsSubView.DIAGNOSTICS)
+                }
+                HubTile("Sensor Lab", "Gyro, Accel, Light", Icons.Default.Sensors, NeonPink, Modifier.weight(1f).testTag("hub_sensors")) {
+                    onOpenSubView(ToolsSubView.SENSORS)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            HubTile("Controller Support Center", "Bluetooth & USB HID gamepad detection", Icons.Default.SportsEsports, NeonYellow, Modifier.fillMaxWidth().testTag("hub_controllers")) {
+                onOpenSubView(ToolsSubView.CONTROLLERS)
+            }
+        }
+
         // Dynamic Device Capability Engine
         DeviceCapabilitySection(core)
 
@@ -115,7 +266,7 @@ internal fun ToolsPage(
             StatusPill(booster, "compile")
         }
 
-        // Network DNS & Ping Test
+        // Network DNS & Quick Endpoint Ping
         GlassCard(tint = ElectricBlue, blurEnabled = false) {
             Text("Network & Private DNS", color = Color.White, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold)
             Segments(Dns.entries.map { it to it.label }, c.dns, idle, ElectricBlue) { dns ->
@@ -123,20 +274,12 @@ internal fun ToolsPage(
                 if (c.net) work.launch { booster.setNet(true) }
             }
             Text(ping, color = NeonCyan, fontFamily = JetBrainsMonoFamily, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
-            GlassButton("Run Ping Test", Modifier.fillMaxWidth(), ElectricBlue, enabled = idle, icon = Icons.Default.NetworkCheck) {
+            GlassButton("Quick Test Endpoint Ping", Modifier.fillMaxWidth(), ElectricBlue, enabled = idle, icon = Icons.Default.NetworkCheck) {
                 scope.launch {
                     ping = "Testing…"
                     ping = booster.pingTest()
                 }
             }
-        }
-
-        // Thermal Override (Extreme)
-        GlassCard(tint = Danger, blurEnabled = false) {
-            ToggleHeader("Extreme: Thermal Override", "Reports cool status to apps. Auto-off at 43°C battery.", c.thermal, idle, Danger) { on ->
-                if (on) confirmThermal = true else work.launch { booster.setThermal(false) }
-            }
-            StatusPill(booster, "thermal")
         }
 
         GlassButton("Re-apply Active Boosts (After Reboot)", Modifier.fillMaxWidth(), Neon, idle, icon = Icons.Default.Refresh) {
@@ -145,30 +288,29 @@ internal fun ToolsPage(
         Text("Modified system values in undo journal: ${booster.modifiedCount()}", color = Dim, fontSize = 12.sp)
         Spacer(Modifier.height(4.dp))
     }
+}
 
-    if (confirmThermal) {
-        AlertDialog(
-            onDismissRequest = { confirmThermal = false },
-            containerColor = Color(0xF50B0E13),
-            title = { Text("Thermal Override?", color = Danger, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    "This changes the thermal status reported to Android apps; it does NOT cool hardware. The device can still get hot. Use a phone cooler, avoid charging while gaming, and disable immediately if hot.",
-                    color = Color.White,
-                    fontSize = 13.sp
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmThermal = false
-                    work.launch {
-                        booster.setThermal(true)
-                        GameGuardService.start(context)
-                    }
-                }) { Text("Enable", color = Danger) }
-            },
-            dismissButton = { TextButton(onClick = { confirmThermal = false }) { Text("Cancel", color = Dim) } }
-        )
+@Composable
+private fun HubTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier
+            .heightIn(min = 74.dp)
+            .liquidGlass(16.dp, tint = tint, blurEnabled = false)
+            .clickable(onClick = onClick)
+            .padding(11.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Icon(icon, contentDescription = title, tint = tint, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(title, color = Color.White, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(subtitle, color = tint.copy(alpha = 0.85f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

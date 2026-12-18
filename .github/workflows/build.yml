@@ -62,24 +62,24 @@ jobs:
       - name: Prepare single downloadable APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/DXCBOOSTER-Phase2.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/DXCBOOSTER-Phase3.apk
 
       - name: Upload DXCBOOSTER APK (Actions Artifact)
         uses: actions/upload-artifact@v4
         with:
           name: DXCBOOSTER-APK
-          path: dist/DXCBOOSTER-Phase2.apk
+          path: dist/DXCBOOSTER-Phase3.apk
           if-no-files-found: error
 
       - name: Publish direct APK download to GitHub Releases
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: dxcbooster-phase2
-          name: DXCBOOSTER Phase 2 APK
+          tag_name: dxcbooster-phase3
+          name: DXCBOOSTER Phase 3 APK
           body: |
-            Automated DXCBOOSTER Phase 2 build from GitHub Actions.
-            Download `DXCBOOSTER-Phase2.apk` directly on your Android phone and install.
-          files: dist/DXCBOOSTER-Phase2.apk
+            Automated DXCBOOSTER Phase 3 build from GitHub Actions.
+            Download `DXCBOOSTER-Phase3.apk` directly on your Android phone and install.
+          files: dist/DXCBOOSTER-Phase3.apk
           fail_on_unmatched_files: true
           make_latest: true
