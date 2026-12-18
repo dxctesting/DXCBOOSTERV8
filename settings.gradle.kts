@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "DXC Booster"
+rootProject.name = "DXCBOOSTER"
 include(":app")

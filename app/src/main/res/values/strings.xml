@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">DXC Booster</string>
+    <string name="app_name">DXCBOOSTER</string>
     <string name="brand_prefix">DXC</string>
     <string name="brand_suffix">BOOSTER</string>
     <string name="brand_studio">DXCFLIX STUDIO</string>
     <string name="notification_channel_guard">Game Guard</string>
-    <string name="notification_title_guard">DXC Booster Game Guard</string>
+    <string name="notification_title_guard">DXCBOOSTER Game Guard</string>
 </resources>

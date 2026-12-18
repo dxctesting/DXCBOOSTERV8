@@ -8,7 +8,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.aistudio.dxcbooster.kqvxpm"
+        applicationId = "dxcflix.optimizer.com"
         minSdk = 26
         targetSdk = 36
         versionCode = 9
