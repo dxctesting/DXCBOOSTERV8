@@ -17,9 +17,10 @@ import java.util.zip.ZipInputStream
  */
 object ModuleZipValidator {
 
-    private const val MAX_ENTRIES = 200
-    private const val MAX_SINGLE_FILE_BYTES = 2 * 1024 * 1024L
-    private const val MAX_TOTAL_BYTES = 10 * 1024 * 1024L
+    private const val MAX_ENTRIES = 1000
+    private const val MAX_SINGLE_FILE_BYTES = 50L * 1024L * 1024L
+    private const val MAX_TOTAL_BYTES = 150L * 1024L * 1024L
+    private const val MAX_TEXT_CAPTURE_BYTES = 1L * 1024L * 1024L
 
     private val FORBIDDEN_BINARIES = listOf(".dex", ".jar", ".so", ".apk", ".elf")
     private val ROOT_MAGISK_MARKERS = setOf(
@@ -42,6 +43,7 @@ object ModuleZipValidator {
         val compatibilityReport = mutableListOf<String>()
         val scripts = mutableListOf<ModuleScriptPreview>()
         val fileMap = LinkedHashMap<String, ByteArray>()
+        val webrootPaths = LinkedHashSet<String>()
 
         var entryCount = 0
         var totalBytes = 0L
@@ -51,6 +53,7 @@ object ModuleZipValidator {
 
         try {
             ZipInputStream(inputStream).use { zis ->
+                val chunk = ByteArray(16 * 1024)
                 while (true) {
                     val entry = zis.nextEntry ?: break
                     entryCount++
@@ -58,7 +61,6 @@ object ModuleZipValidator {
                         securityErrors += "Archive exceeds maximum allowed entry count ($MAX_ENTRIES)."
                         break
                     }
-                    val name = entry.name.replace('\\', '/').trimStart('.')
                     val rawName = entry.name
                     if (!isSafeEntryPath(rawName)) {
                         securityErrors += "Blocked unsafe path traversal entry: '$rawName'"
@@ -70,7 +72,8 @@ object ModuleZipValidator {
                         continue
                     }
 
-                    val lower = rawName.lowercase()
+                    val cleanKey = rawName.replace('\\', '/')
+                    val lower = cleanKey.lowercase()
                     if (FORBIDDEN_BINARIES.any { lower.endsWith(it) }) {
                         blockedBinaries += rawName
                     }
@@ -81,9 +84,14 @@ object ModuleZipValidator {
                     if (baseName in ROOT_MAGISK_MARKERS) {
                         rootMarkersFound += rawName
                     }
+                    if (lower.startsWith("webroot/")) {
+                        webrootPaths += cleanKey
+                    }
 
-                    val buffer = ByteArrayOutputStream()
-                    val chunk = ByteArray(8192)
+                    val shouldCaptureText = lower.endsWith("dxc-module.json") ||
+                        lower.endsWith("module.prop") ||
+                        lower.endsWith(".sh")
+                    val buffer = if (shouldCaptureText) ByteArrayOutputStream() else null
                     var fileBytes = 0L
                     while (true) {
                         val read = zis.read(chunk)
@@ -91,34 +99,33 @@ object ModuleZipValidator {
                         fileBytes += read
                         totalBytes += read
                         if (fileBytes > MAX_SINGLE_FILE_BYTES) {
-                            securityErrors += "Entry '$rawName' exceeds 2 MB file size limit."
+                            securityErrors += "Entry '$rawName' exceeds 50 MB file size limit."
                             break
                         }
                         if (totalBytes > MAX_TOTAL_BYTES) {
-                            securityErrors += "Archive exceeds 10 MB uncompressed safety limit."
+                            securityErrors += "Archive exceeds 150 MB uncompressed safety limit."
                             break
                         }
-                        buffer.write(chunk, 0, read)
+                        if (buffer != null && buffer.size() < MAX_TEXT_CAPTURE_BYTES) {
+                            val remaining = (MAX_TEXT_CAPTURE_BYTES - buffer.size()).toInt().coerceAtMost(read)
+                            if (remaining > 0) buffer.write(chunk, 0, remaining)
+                        }
                     }
                     zis.closeEntry()
                     if (securityErrors.isNotEmpty()) break
 
-                    val bytes = buffer.toByteArray()
-                    val cleanKey = rawName.replace('\\', '/')
-                    if (lower.endsWith("dxc-module.json") || lower.endsWith("module.prop") ||
-                        lower.endsWith(".sh") || lower.startsWith("webroot/")
-                    ) {
+                    if (buffer != null) {
+                        val bytes = buffer.toByteArray()
                         fileMap[cleanKey] = bytes
+                        if (lower.endsWith(".sh")) {
+                            val text = bytes.toString(Charsets.UTF_8)
+                            scripts += ModuleScriptPreview(
+                                path = cleanKey,
+                                content = text,
+                                validation = ShellScriptValidator.validate(text)
+                            )
+                        }
                     }
-                    if (lower.endsWith(".sh")) {
-                        val text = bytes.toString(Charsets.UTF_8)
-                        scripts += ModuleScriptPreview(
-                            path = cleanKey,
-                            content = text,
-                            validation = ShellScriptValidator.validate(text)
-                        )
-                    }
-                    if (name.isEmpty()) continue
                 }
             }
         } catch (t: Throwable) {
@@ -209,7 +216,7 @@ object ModuleZipValidator {
             webUiRel != null &&
             webUiRel.startsWith("webroot/") &&
             isSafeEntryPath(webUiRel) &&
-            fileMap.keys.any { it.equals(webUiRel, true) }
+            webrootPaths.any { it.equals(webUiRel, true) }
 
         if (manifest?.webUiEntry != null && !hasSafeWebUi) {
             compatibilityReport += "Declared WebUI '${manifest.webUiEntry}' was disabled (must be a local file under webroot/ in a compatible module)."

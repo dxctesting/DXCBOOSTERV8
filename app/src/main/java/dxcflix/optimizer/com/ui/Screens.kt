@@ -6,21 +6,42 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.util.Log
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -62,7 +83,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -167,33 +191,53 @@ fun Root(core: CoreEngine, onRequestNotifications: () -> Unit) {
                     modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
                 )
                 Box(Modifier.weight(1f)) {
-                    when (page) {
-                        Page.BOOST -> BoostPage(
-                            core = core,
-                            c = config,
-                            idle = busy == null,
-                            onOpenDeviceModal = { showDeviceModal = true },
-                            onEditProfile = { editingProfilePkg = it },
-                            report = { showReport = true },
-                            pick = { picker = it }
-                        )
-                        Page.SHELL -> ShellPage(
-                            core = core,
-                            onModuleInstalled = { page = Page.MODULES }
-                        )
-                        Page.MODULES -> ModulesPage(core = core)
-                        Page.TOOLS -> ToolsPage(
-                            core = core,
-                            c = config,
-                            idle = busy == null,
-                            onRequestNotifications = onRequestNotifications,
-                            onOpenGuide = { showGuide = true },
-                            pick = { picker = it }
-                        )
-                        Page.LOGS -> LogsPage(
-                            booster = booster,
-                            onReport = { showReport = true }
-                        )
+                    AnimatedContent(
+                        targetState = page,
+                        transitionSpec = {
+                            val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                            (slideInHorizontally(
+                                animationSpec = spring(dampingRatio = 0.86f, stiffness = 420f),
+                                initialOffsetX = { full -> dir * (full / 6) }
+                            ) + fadeIn(tween(210, easing = FastOutSlowInEasing)) + scaleIn(
+                                initialScale = 0.975f,
+                                animationSpec = tween(220, easing = FastOutSlowInEasing)
+                            )).togetherWith(
+                                slideOutHorizontally(
+                                    animationSpec = tween(170, easing = FastOutSlowInEasing),
+                                    targetOffsetX = { full -> -dir * (full / 8) }
+                                ) + fadeOut(tween(140))
+                            )
+                        },
+                        label = "tabTransition"
+                    ) { activePage ->
+                        when (activePage) {
+                            Page.BOOST -> BoostPage(
+                                core = core,
+                                c = config,
+                                idle = busy == null,
+                                onOpenDeviceModal = { showDeviceModal = true },
+                                onEditProfile = { editingProfilePkg = it },
+                                report = { showReport = true },
+                                pick = { picker = it }
+                            )
+                            Page.SHELL -> ShellPage(
+                                core = core,
+                                onModuleInstalled = { page = Page.MODULES }
+                            )
+                            Page.MODULES -> ModulesPage(core = core)
+                            Page.TOOLS -> ToolsPage(
+                                core = core,
+                                c = config,
+                                idle = busy == null,
+                                onRequestNotifications = onRequestNotifications,
+                                onOpenGuide = { showGuide = true },
+                                pick = { picker = it }
+                            )
+                            Page.LOGS -> LogsPage(
+                                booster = booster,
+                                onReport = { showReport = true }
+                            )
+                        }
                     }
                 }
                 BottomGlassNav(page = page, onSelect = { page = it })
@@ -265,49 +309,93 @@ private fun BottomGlassNav(page: Page, onSelect: (Page) -> Unit) {
         Page.TOOLS -> s.tabTools
         Page.LOGS -> s.tabLogs
     }
-    Row(
+    val entries = Page.entries
+    val activeAccent by animateColorAsState(page.accent, tween(320), label = "navAccent")
+    BoxWithConstraints(
         Modifier
             .padding(vertical = 8.dp)
             .fillMaxWidth()
-            .liquidGlass(26.dp, tint = page.accent)
-            .padding(5.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+            .height(62.dp)
+            .liquidGlass(28.dp, tint = activeAccent)
+            .padding(5.dp)
     ) {
-        Page.entries.forEach { p ->
-            val selected = p == page
-            Column(
-                Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(if (selected) p.accent.copy(alpha = 0.22f) else Color.Transparent)
-                    .border(
-                        width = if (selected) 1.dp else 0.dp,
-                        color = if (selected) p.accent.copy(alpha = 0.55f) else Color.Transparent,
-                        shape = RoundedCornerShape(20.dp)
+        val tabWidth = maxWidth / entries.size
+        val pillOffset by animateDpAsState(
+            targetValue = tabWidth * page.ordinal,
+            animationSpec = spring(
+                dampingRatio = 0.72f,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "navPillOffset"
+        )
+        // Liquid sliding glass capsule behind active tab
+        Box(
+            Modifier
+                .offset(x = pillOffset)
+                .width(tabWidth)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(22.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            activeAccent.copy(alpha = 0.28f),
+                            activeAccent.copy(alpha = 0.14f)
+                        )
                     )
-                    .clickable { onSelect(p) }
-                    .padding(vertical = 6.dp)
-                    .testTag("nav_tab_${p.name.lowercase()}"),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = p.icon,
-                    contentDescription = label(p),
-                    tint = if (selected) p.accent else Color.White.copy(alpha = 0.78f),
-                    modifier = Modifier.size(18.dp)
                 )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = label(p),
-                    color = if (selected) p.accent else Color.White.copy(alpha = 0.8f),
-                    fontFamily = PlusJakartaFamily,
-                    fontSize = 10.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.55f),
+                            activeAccent.copy(alpha = 0.65f),
+                            activeAccent.copy(alpha = 0.22f)
+                        )
+                    ),
+                    shape = RoundedCornerShape(22.dp)
                 )
+        )
+        Row(Modifier.fillMaxSize()) {
+            entries.forEach { p ->
+                val selected = p == page
+                val iconScale by animateFloatAsState(
+                    targetValue = if (selected) 1.15f else 1f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                    label = "iconScale_${p.name}"
+                )
+                val itemColor by animateColorAsState(
+                    targetValue = if (selected) p.accent else Color.White.copy(alpha = 0.78f),
+                    animationSpec = tween(220),
+                    label = "itemColor_${p.name}"
+                )
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable { onSelect(p) }
+                        .padding(vertical = 4.dp)
+                        .testTag("nav_tab_${p.name.lowercase()}"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = p.icon,
+                        contentDescription = label(p),
+                        tint = itemColor,
+                        modifier = Modifier.size(19.dp).scale(iconScale)
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = label(p),
+                        color = itemColor,
+                        fontFamily = PlusJakartaFamily,
+                        fontSize = 10.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -333,12 +421,40 @@ private fun TopBar(
         ShizukuState.NEEDS_PERMISSION -> Amber
         else -> Danger
     }
+    val pulse by rememberInfiniteTransition(label = "shizukuPulse").animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "dotAlpha"
+    )
     Row(
         Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Image(painterResource(R.drawable.dxc_logo), contentDescription = "DXCFLIX STUDIO", modifier = Modifier.size(34.dp))
-        Spacer(Modifier.width(7.dp))
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .border(
+                    1.dp,
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.55f),
+                            NeonCyan.copy(alpha = 0.65f),
+                            NeonPurple.copy(alpha = 0.55f)
+                        )
+                    ),
+                    RoundedCornerShape(12.dp)
+                )
+        ) {
+            Image(
+                painter = painterResource(R.drawable.dxc_logo),
+                contentDescription = "DXCFLIX STUDIO",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Spacer(Modifier.width(9.dp))
         Column {
             Row {
                 Text("DXC", color = Neon, fontFamily = SpaceGroteskFamily, fontSize = 17.sp, fontWeight = FontWeight.Black)
@@ -380,7 +496,13 @@ private fun TopBar(
                 .testTag("shizuku_status_pill"),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+            Box(
+                Modifier
+                    .size(8.dp)
+                    .alpha(if (state == ShizukuState.CONNECTED) pulse else 1f)
+                    .clip(CircleShape)
+                    .background(color)
+            )
             Spacer(Modifier.width(6.dp))
             Text(
                 when (state) {

@@ -2,8 +2,17 @@ package dxcflix.optimizer.com.ui
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -44,7 +53,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -63,12 +74,16 @@ import dxcflix.optimizer.com.core.Status
 import dxcflix.optimizer.com.shell.ShizukuState
 import kotlinx.coroutines.delay
 
-/** Small pill under a control that reports what just happened; fades out by itself. */
+/** Small pill under a control that reports what just happened; fades out smoothly. */
 @Composable
 fun StatusPill(booster: Booster, key: String) {
     val notices by booster.notices.collectAsStateWithLifecycle()
     val notice = notices[key]
-    Box(Modifier.animateContentSize()) {
+    AnimatedVisibility(
+        visible = notice != null,
+        enter = fadeIn(tween(180)) + expandVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium)),
+        exit = fadeOut(tween(220)) + shrinkVertically(tween(220))
+    ) {
         if (notice != null) {
             LaunchedEffect(notice.id) {
                 delay(4500)
@@ -95,7 +110,7 @@ fun StatusPill(booster: Booster, key: String) {
     }
 }
 
-/** Modal glass layer living in the same window so the backdrop blur keeps working. */
+/** Modal glass layer living in the same window with fluid spring entrance so backdrop blur keeps working. */
 @Composable
 fun GlassModal(
     tint: Color = Neon,
@@ -103,15 +118,27 @@ fun GlassModal(
     content: @Composable ColumnScope.() -> Unit
 ) {
     BackHandler(onBack = onClose)
+    val scale = remember { Animatable(0.90f) }
+    val alpha = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        alpha.animateTo(1f, tween(180))
+    }
+    LaunchedEffect(Unit) {
+        scale.animateTo(1f, spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMediumLow))
+    }
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.82f))
+            .background(Color.Black.copy(alpha = 0.80f * alpha.value))
             .pointerInput(Unit) { detectTapGestures { } }
             .padding(horizontal = 14.dp, vertical = 28.dp),
         contentAlignment = Alignment.Center
     ) {
-        GlassCard(tint = tint, content = content)
+        GlassCard(
+            modifier = Modifier.scale(scale.value).alpha(alpha.value),
+            tint = tint,
+            content = content
+        )
     }
 }
 

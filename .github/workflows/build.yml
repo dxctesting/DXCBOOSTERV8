@@ -56,20 +56,19 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run unit tests and build APKs
-        run: ./gradlew :app:testDebugUnitTest assembleDebug assembleRelease
+      - name: Run unit tests and build Release APK
+        run: ./gradlew :app:testDebugUnitTest assembleRelease
 
-      - name: Prepare downloadable APK filenames
+      - name: Prepare single downloadable APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/DXCBOOSTER-Phase1-release.apk
-          cp app/build/outputs/apk/debug/app-debug.apk dist/DXCBOOSTER-Phase1-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/DXCBOOSTER-Phase1.apk
 
-      - name: Upload DXCBOOSTER APKs (Actions Artifact)
+      - name: Upload DXCBOOSTER APK (Actions Artifact)
         uses: actions/upload-artifact@v4
         with:
-          name: DXCBOOSTER-apk
-          path: dist/*.apk
+          name: DXCBOOSTER-APK
+          path: dist/DXCBOOSTER-Phase1.apk
           if-no-files-found: error
 
       - name: Publish direct APK download to GitHub Releases
@@ -80,9 +79,7 @@ jobs:
           name: DXCBOOSTER Phase 1 APK
           body: |
             Automated DXCBOOSTER Phase 1 build from GitHub Actions.
-            Download `DXCBOOSTER-Phase1-release.apk` directly on your Android phone and install.
-          files: |
-            dist/DXCBOOSTER-Phase1-release.apk
-            dist/DXCBOOSTER-Phase1-debug.apk
+            Download `DXCBOOSTER-Phase1.apk` directly on your Android phone and install.
+          files: dist/DXCBOOSTER-Phase1.apk
           fail_on_unmatched_files: true
           make_latest: true

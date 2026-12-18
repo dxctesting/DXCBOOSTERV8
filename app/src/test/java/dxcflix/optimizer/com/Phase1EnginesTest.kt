@@ -118,6 +118,35 @@ class Phase1EnginesTest {
     }
 
     @Test
+    fun moduleZipValidator_allowsLargeMediaAssetsOver5Mb() {
+        val manifest = """
+            {
+              "id": "dxc.large.media",
+              "name": "Gaming Performance Tweak",
+              "version": "2.0.0",
+              "author": "DXCFLIX STUDIO",
+              "description": "Includes a 6 MB banner PNG.",
+              "privilege": "shell",
+              "actions": [
+                { "id": "boost", "title": "Apply", "type": "button", "commandOn": "id" }
+              ]
+            }
+        """.trimIndent()
+        val sixMbPng = ByteArray(6 * 1024 * 1024) { (it % 251).toByte() }
+        val zip = buildZip(
+            mapOf(
+                "Ceshmir.png" to sixMbPng,
+                "dxc-module.json" to manifest.toByteArray()
+            )
+        )
+        val result = ModuleZipValidator.inspect("Gaming-Performance tweak.zip", ByteArrayInputStream(zip), currentApi = 35)
+        assertTrue(result.archiveSafe)
+        assertTrue(result.canInstall)
+        assertEquals(ModuleCompatibility.COMPATIBLE, result.compatibility)
+        assertTrue(result.totalBytes > 6L * 1024L * 1024L)
+    }
+
+    @Test
     fun moduleZipValidator_blocksZipSlipPathTraversal() {
         val zip = buildZip(
             mapOf(
