@@ -400,7 +400,7 @@ class Booster(
             }
             val r = engine.execute(Tag.RAM, script, 90_000, "restore standby buckets (${chunk.size} apps)")
             if (r.ok && !r.out.contains("FAIL")) {
-                saved.edit().apply { chunk.forEach { remove(it.first) } }.commit()
+                saved.edit().apply { chunk.forEach { remove(it.first) } }.apply()
             } else clean = false
         }
         return clean
@@ -411,7 +411,7 @@ class Booster(
         if (!Packages.valid(pkg) || !protectedApp(pkg, keepList())) return
         val bucket = ramJournal().getString(pkg, null)
         if (bucket != null && engine.execute(Tag.RAM, "am set-standby-bucket $pkg $bucket").ok) {
-            ramJournal().edit().remove(pkg).commit()
+            ramJournal().edit().remove(pkg).apply()
         }
         val uid = packages.uid(pkg) ?: return
         for (owner in listOf("NET", "auto:NET")) engine.drop(owner, Tag.NET, "bg:$uid")

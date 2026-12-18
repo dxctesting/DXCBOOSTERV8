@@ -50,12 +50,12 @@ class PermissionManager(
 
     fun canDrawOverlays(): Boolean = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
 
+    @Suppress("DEPRECATION")
     fun hasUsageStatsAccess(): Boolean = runCatching {
         val appOps = context.getSystemService(AppOpsManager::class.java) ?: return false
         val mode = if (Build.VERSION.SDK_INT >= 29) {
             appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
         } else {
-            @Suppress("DEPRECATION")
             appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
         }
         mode == AppOpsManager.MODE_ALLOWED

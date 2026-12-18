@@ -4,6 +4,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -186,7 +187,26 @@ fun ShellPage(
             accent = NeonCyan
         ) { subTab = it }
 
-        when (subTab) {
+        androidx.compose.animation.AnimatedContent(
+            targetState = subTab,
+            modifier = Modifier.weight(1f),
+            transitionSpec = {
+                val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                (androidx.compose.animation.slideInHorizontally(
+                    androidx.compose.animation.core.spring(dampingRatio = 0.86f, stiffness = 440f)
+                ) { dir * (it / 6) } + androidx.compose.animation.fadeIn(
+                    androidx.compose.animation.core.tween(180)
+                )).togetherWith(
+                    androidx.compose.animation.slideOutHorizontally(
+                        androidx.compose.animation.core.tween(150)
+                    ) { -dir * (it / 8) } + androidx.compose.animation.fadeOut(
+                        androidx.compose.animation.core.tween(130)
+                    )
+                )
+            },
+            label = "shellSubTab"
+        ) { activeTab ->
+        when (activeTab) {
             ShellSubTab.CONSOLE -> {
                 ConsoleSection(
                     entries = entries,
@@ -213,6 +233,9 @@ fun ShellPage(
                 ScriptsLibrarySection(
                     scripts = scripts,
                     running = runningOpId != null,
+                    onImportScript = {
+                        shPicker.launch(arrayOf("text/*", "application/x-sh", "application/octet-stream", "*/*"))
+                    },
                     onRequestRun = { confirmRunScript = it },
                     onDelete = { core.shellEngine.deleteScript(it.id) }
                 )
@@ -235,6 +258,7 @@ fun ShellPage(
                     onDeleteSaved = { core.shellEngine.deleteSavedCommand(it) }
                 )
             }
+        }
         }
     }
 
@@ -388,11 +412,12 @@ private fun ConsoleSection(
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassButton(
-                    text = s.execute,
+                    text = if (running) "Running…" else s.execute,
                     modifier = Modifier.weight(1f).testTag("shell_execute_button"),
                     tint = Neon,
                     enabled = !running && commandText.isNotBlank(),
                     icon = Icons.Default.PlayArrow,
+                    loading = running,
                     onClick = onExecute
                 )
                 GlassButton(
@@ -425,19 +450,41 @@ private fun ConsoleSection(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (entries.isEmpty()) {
-                item {
+                item(key = "console_ready_card") {
                     Column(
-                        Modifier.fillMaxWidth().padding(vertical = 28.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Default.Terminal, contentDescription = null, tint = NeonCyan.copy(alpha = 0.7f), modifier = Modifier.size(34.dp))
-                        Text("aSHELL Ready", color = NeonCyan, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold)
-                        Text(
-                            "Run real Android shell commands via Shizuku UID 2000, or use ADD SH FILE / IMPORT MODULE above.",
-                            color = Dim,
-                            fontSize = 12.sp
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Default.Terminal, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(28.dp))
+                            Column {
+                                Text("aSHELL Console Ready", color = NeonCyan, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(
+                                    "Execute real Android shell commands via Shizuku UID 2000 or tap a safe starter probe below:",
+                                    color = Dim,
+                                    fontSize = 11.5.sp
+                                )
+                            }
+                        }
+                        val starters = listOf(
+                            "UID Check" to "id",
+                            "Device Info" to "getprop ro.product.model",
+                            "Battery Dump" to "dumpsys battery",
+                            "Display Size" to "wm size"
                         )
+                        starters.chunked(2).forEach { pair ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                pair.forEach { (label, cmd) ->
+                                    GlassButton(
+                                        text = label,
+                                        tint = NeonCyan,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        onCommandChange(cmd)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -486,15 +533,38 @@ private fun ConsoleSection(
 private fun ScriptsLibrarySection(
     scripts: List<ImportedScript>,
     running: Boolean,
+    onImportScript: () -> Unit,
     onRequestRun: (ImportedScript) -> Unit,
     onDelete: (ImportedScript) -> Unit
 ) {
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (scripts.isEmpty()) {
-            item {
-                GlassCard(tint = NeonCyan, blurEnabled = false) {
-                    Text("No imported .sh scripts yet", color = Color.White, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold)
-                    Text("Tap ADD SH FILE above to pick, validate syntax, preview, and organize shell scripts before running.", color = Dim, fontSize = 12.sp)
+            item(key = "scripts_empty_guide") {
+                GlassCard(modifier = Modifier.staggeredReveal(0), tint = NeonCyan, blurEnabled = false) {
+                    Text("Imported .sh Script Library", color = Color.White, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Import any .sh file via Android Storage Access Framework. DXCBOOSTER validates syntax, flags dangerous or root-only patterns, previews every line, and requires confirmation before execution.",
+                        color = Dim,
+                        fontSize = 12.sp
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    GlassButton(
+                        text = "Import .sh Script Now",
+                        modifier = Modifier.fillMaxWidth(),
+                        tint = NeonCyan,
+                        icon = Icons.Default.Description,
+                        onClick = onImportScript
+                    )
+                }
+            }
+            item(key = "scripts_safety_card") {
+                GlassCard(modifier = Modifier.staggeredReveal(1), tint = ElectricBlue, blurEnabled = false) {
+                    Text("SCRIPT SAFETY CHECKS", color = ElectricBlue, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text("• Automatic syntax & unbalanced quote check before saving", color = Color.White.copy(alpha = 0.9f), fontSize = 11.5.sp)
+                    Text("• Flags destructive patterns (rm -rf, dd, reboot, su) honestly", color = Amber, fontSize = 11.5.sp)
+                    Text("• Runs strictly under Shizuku UID 2000 with live Stop button", color = Neon, fontSize = 11.5.sp)
                 }
             }
         }

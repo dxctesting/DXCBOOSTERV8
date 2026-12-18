@@ -97,7 +97,7 @@ class RamCleaner(
                 }
             }
         }
-        edit.commit()
+        edit.apply()
         return safe
     }
 

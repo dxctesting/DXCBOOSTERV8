@@ -66,7 +66,8 @@ class GameSessionDetector(
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             @Suppress("DEPRECATION")
-            val isResumed = event.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
+            val isResumed = (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q &&
+                event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) ||
                 event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
             if (isResumed && event.timeStamp >= latestTs && !event.packageName.isNullOrBlank()) {
                 latestTs = event.timeStamp

@@ -76,7 +76,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.graphicsLayer
 import android.graphics.RenderEffect as AndroidRenderEffect
+import kotlinx.coroutines.delay
 
 val LocalBackdrop = compositionLocalOf<GraphicsLayer?> { null }
 val LocalThemeStudio = compositionLocalOf { dxcflix.optimizer.com.phase4.ThemeStudioConfig() }
@@ -204,9 +208,40 @@ private class Lens {
 }
 
 /**
+ * Lightweight GPU-accelerated iOS 27 staggered card entrance animation.
+ * Uses pure graphicsLayer transforms (zero re-layout) and respects Theme Studio animation intensity.
+ */
+fun Modifier.staggeredReveal(index: Int): Modifier = composed {
+    val animMult = LocalThemeStudio.current.animationIntensity.speedMultiplier
+    if (animMult <= 0f) return@composed this
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val staggerMs = ((index.coerceIn(0, 8) * 26L) / animMult).toLong().coerceAtMost(180L)
+        if (staggerMs > 0L) delay(staggerMs)
+        visible = true
+    }
+    val progress by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.82f,
+            stiffness = (460f * animMult).coerceIn(280f, 700f)
+        ),
+        label = "stagger_$index"
+    )
+    this.graphicsLayer {
+        alpha = progress.coerceIn(0f, 1f)
+        translationY = (1f - progress) * 28f
+        val sc = 0.972f + (0.028f * progress)
+        scaleX = sc
+        scaleY = sc
+    }
+}
+
+/**
  * Liquid Glass surface inspired by iOS 26/27:
  * Cached real backdrop blur (Android 12+), AGSL chromatic edge refraction (Android 13+),
  * luminous top specular glass rim, and ultra-smooth AMOLED translucent fallback.
+ * Skips GraphicsLayer allocation and per-frame onGloballyPositioned when blur is disabled.
  */
 @Composable
 fun Modifier.liquidGlass(
@@ -216,36 +251,100 @@ fun Modifier.liquidGlass(
 ): Modifier {
     val backdrop = LocalBackdrop.current
     val themeCfg = LocalThemeStudio.current
-    val shape = RoundedCornerShape(corner)
-    val layer = rememberGraphicsLayer()
+    val shape = remember(corner) { RoundedCornerShape(corner) }
     val density = LocalDensity.current
-    var position by remember { mutableStateOf(Offset.Zero) }
     val effectiveBlur = blurEnabled &&
+        backdrop != null &&
+        Build.VERSION.SDK_INT >= 31 &&
         themeCfg.cardStyle == dxcflix.optimizer.com.phase4.CardStyleMode.LIQUID_GLASS
     val glassAlphaScale = (themeCfg.glassTransparency / 0.84f).coerceIn(0.55f, 1.15f)
-    val lens = remember(effectiveBlur) {
-        if (effectiveBlur && Build.VERSION.SDK_INT >= 33) runCatching { Lens() }.getOrNull() else null
+    val cornerPx = with(density) { corner.toPx() }
+    val lipHeightPx = with(density) { 14.dp.toPx() }
+    val borderWidth = when (themeCfg.cardStyle) {
+        dxcflix.optimizer.com.phase4.CardStyleMode.OUTLINED_AMOLED -> 1.35.dp
+        else -> 0.95.dp
+    }
+    val borderBrush = remember(tint) {
+        Brush.linearGradient(
+            listOf(
+                if (tint == Color.White) Color.White.copy(alpha = 0.30f) else tint.copy(alpha = 0.58f),
+                Color.White.copy(alpha = 0.22f),
+                Color.White.copy(alpha = 0.05f),
+                if (tint == Color.White) Color.White.copy(alpha = 0.16f) else tint.copy(alpha = 0.34f)
+            )
+        )
+    }
+
+    if (!effectiveBlur) {
+        val baseTop = if (themeCfg.cardStyle == dxcflix.optimizer.com.phase4.CardStyleMode.DEEP_OBSIDIAN) {
+            Color(0xFF06080E)
+        } else {
+            Color(0xFF0B101A)
+        }
+        val bgBrush = remember(baseTop, glassAlphaScale) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    baseTop.copy(alpha = (0.84f * glassAlphaScale).coerceIn(0.55f, 0.96f)),
+                    Color(0xFF060910).copy(alpha = (0.78f * glassAlphaScale).coerceIn(0.50f, 0.94f)),
+                    Color(0xFF030509).copy(alpha = (0.90f * glassAlphaScale).coerceIn(0.60f, 0.98f))
+                )
+            )
+        }
+        return this
+            .clip(shape)
+            .drawBehind {
+                drawRect(bgBrush)
+                if (tint != Color.White) {
+                    drawRect(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                tint.copy(alpha = 0.16f),
+                                tint.copy(alpha = 0.04f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.22f, 0f),
+                            radius = (size.width * 0.88f).coerceAtLeast(1f)
+                        )
+                    )
+                }
+                val lipH = lipHeightPx.coerceAtMost(size.height * 0.24f)
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.13f),
+                            Color.White.copy(alpha = 0.02f),
+                            Color.Transparent
+                        ),
+                        startY = 0f,
+                        endY = lipH
+                    ),
+                    size = Size(size.width, lipH),
+                    cornerRadius = CornerRadius(cornerPx, cornerPx)
+                )
+            }
+            .border(borderWidth, borderBrush, shape)
+    }
+
+    val layer = rememberGraphicsLayer()
+    var position by remember { mutableStateOf(Offset.Zero) }
+    val lens = remember {
+        if (Build.VERSION.SDK_INT >= 33) runCatching { Lens() }.getOrNull() else null
     }
     val blurPx = with(density) { 24.dp.toPx() }
-    val cornerPx = with(density) { corner.toPx() }
     val depthPx = with(density) { 16.dp.toPx() }
-    val fallbackBlurEffect = remember(effectiveBlur, blurPx) {
-        if (effectiveBlur && Build.VERSION.SDK_INT in 31..32) {
+    val fallbackBlurEffect = remember(blurPx) {
+        if (Build.VERSION.SDK_INT in 31..32) {
             AndroidRenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP).asComposeRenderEffect()
         } else {
             null
         }
-    }
-    val borderWidth = when (themeCfg.cardStyle) {
-        dxcflix.optimizer.com.phase4.CardStyleMode.OUTLINED_AMOLED -> 1.35.dp
-        else -> 0.95.dp
     }
 
     return this
         .onGloballyPositioned { position = it.positionInRoot() }
         .clip(shape)
         .drawBehind {
-            if (effectiveBlur && backdrop != null && Build.VERSION.SDK_INT >= 31 && size.minDimension >= 1f) {
+            if (size.minDimension >= 1f) {
                 layer.renderEffect = if (Build.VERSION.SDK_INT >= 33 && lens != null) {
                     lens.effect(size.width, size.height, cornerPx, depthPx, blurPx)
                 } else {
@@ -258,24 +357,7 @@ fun Modifier.liquidGlass(
                 drawLayer(layer)
                 // Smoked obsidian dark glass core so vivid neon colors pop without milky wash
                 drawRect(Color(0xFF04060B).copy(alpha = (0.54f * glassAlphaScale).coerceIn(0.32f, 0.88f)))
-            } else {
-                val baseTop = if (themeCfg.cardStyle == dxcflix.optimizer.com.phase4.CardStyleMode.DEEP_OBSIDIAN) {
-                    Color(0xFF06080E)
-                } else {
-                    Color(0xFF0B101A)
-                }
-                // Deep iOS 27 smoked obsidian glass surface for zero-lag lists & crisp AMOLED contrast
-                drawRect(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            baseTop.copy(alpha = (0.82f * glassAlphaScale).coerceIn(0.55f, 0.96f)),
-                            Color(0xFF060910).copy(alpha = (0.76f * glassAlphaScale).coerceIn(0.50f, 0.94f)),
-                            Color(0xFF030509).copy(alpha = (0.88f * glassAlphaScale).coerceIn(0.60f, 0.98f))
-                        )
-                    )
-                )
             }
-            // Concentrated neon luminescence wash near top edge (vivid against pure black)
             if (tint != Color.White) {
                 drawRect(
                     Brush.radialGradient(
@@ -289,8 +371,7 @@ fun Modifier.liquidGlass(
                     )
                 )
             }
-            // Razor-thin iOS 27 top glass meniscus glint (strictly top lip, NEVER chalky white fog)
-            val lipH = with(density) { 14.dp.toPx() }.coerceAtMost(size.height * 0.24f)
+            val lipH = lipHeightPx.coerceAtMost(size.height * 0.24f)
             drawRoundRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
@@ -305,19 +386,9 @@ fun Modifier.liquidGlass(
                 cornerRadius = CornerRadius(cornerPx, cornerPx)
             )
         }
-        .border(
-            borderWidth,
-            Brush.linearGradient(
-                listOf(
-                    if (tint == Color.White) Color.White.copy(alpha = 0.30f) else tint.copy(alpha = 0.58f),
-                    Color.White.copy(alpha = 0.22f),
-                    Color.White.copy(alpha = 0.05f),
-                    if (tint == Color.White) Color.White.copy(alpha = 0.16f) else tint.copy(alpha = 0.34f)
-                )
-            ),
-            shape
-        )
+        .border(borderWidth, borderBrush, shape)
 }
+
 
 @Composable
 fun GlassCard(
@@ -400,56 +471,104 @@ fun GlassButton(
     onClick: () -> Unit
 ) {
     val themeCfg = LocalThemeStudio.current
+    val animMult = themeCfg.animationIntensity.speedMultiplier
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && themeCfg.animationIntensity.speedMultiplier > 0f) 0.95f else 1f,
+        targetValue = if (pressed && animMult > 0f) 0.955f else 1f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
+            dampingRatio = 0.66f,
+            stiffness = 520f
         ),
         label = "press"
     )
     val glowAlpha by animateFloatAsState(
-        targetValue = if (pressed || loading) 0.28f else 0.11f,
+        targetValue = if (pressed || loading) 0.30f else 0.12f,
         animationSpec = tween(140),
         label = "glow"
     )
+    val wavePhase = if (loading && animMult > 0f) {
+        val infinite = rememberInfiniteTransition(label = "btnWave")
+        val p by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween((980 / animMult).toInt().coerceIn(520, 1600), easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "btnWavePhase"
+        )
+        p
+    } else {
+        0.5f
+    }
+
     val fg = if (!enabled && !loading) Dim else if (tint == Color.White) Color(0xFFF5F8FC) else tint
     val loaderColor = if (tint == Color.White) Neon else tint
-    val btnShape = RoundedCornerShape(18.dp)
+    val btnShape = remember { RoundedCornerShape(18.dp) }
+    val baseBg = remember {
+        Brush.verticalGradient(
+            listOf(
+                Color(0xFF0E1420).copy(alpha = 0.92f),
+                Color(0xFF06090F).copy(alpha = 0.95f)
+            )
+        )
+    }
+    val borderBrush = remember(tint) {
+        Brush.linearGradient(
+            listOf(
+                if (tint == Color.White) Color.White.copy(alpha = 0.34f) else tint.copy(alpha = 0.72f),
+                Color.White.copy(alpha = 0.16f),
+                if (tint == Color.White) Color.White.copy(alpha = 0.14f) else tint.copy(alpha = 0.42f)
+            )
+        )
+    }
+
     Box(
         modifier
             .heightIn(min = 48.dp)
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(btnShape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF0E1420).copy(alpha = 0.92f),
-                        Color(0xFF06090F).copy(alpha = 0.94f)
-                    )
-                )
-            )
+            .background(baseBg)
             .background(
                 Brush.verticalGradient(
                     listOf(
                         tint.copy(alpha = glowAlpha),
-                        tint.copy(alpha = glowAlpha * 0.35f)
+                        tint.copy(alpha = glowAlpha * 0.32f)
                     )
                 )
             )
-            .border(
-                1.dp,
-                Brush.linearGradient(
-                    listOf(
-                        if (tint == Color.White) Color.White.copy(alpha = 0.34f) else tint.copy(alpha = 0.72f),
-                        Color.White.copy(alpha = 0.16f),
-                        if (tint == Color.White) Color.White.copy(alpha = 0.14f) else tint.copy(alpha = 0.42f)
+            .border(1.dp, borderBrush, btnShape)
+            .drawWithContent {
+                drawContent()
+                if (loading) {
+                    val barH = 3.dp.toPx()
+                    val padH = 12.dp.toPx().coerceAtMost(size.width * 0.14f)
+                    val trackW = (size.width - padH * 2f).coerceAtLeast(12f)
+                    val y = size.height - barH - 2.dp.toPx()
+                    drawRoundRect(
+                        color = loaderColor.copy(alpha = 0.22f),
+                        topLeft = Offset(padH, y),
+                        size = Size(trackW, barH),
+                        cornerRadius = CornerRadius(barH / 2f, barH / 2f)
                     )
-                ),
-                btnShape
-            )
+                    val segW = (trackW * 0.42f).coerceAtLeast(barH * 3f)
+                    val left = padH + (trackW - segW) * wavePhase
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, loaderColor, Color.White.copy(alpha = 0.92f), loaderColor, Color.Transparent),
+                            startX = left,
+                            endX = left + segW
+                        ),
+                        topLeft = Offset(left, y),
+                        size = Size(segW, barH),
+                        cornerRadius = CornerRadius(barH / 2f, barH / 2f)
+                    )
+                }
+            }
             .clickable(
                 interactionSource = source,
                 indication = ripple(color = tint.copy(alpha = 0.45f)),
@@ -459,9 +578,7 @@ fun GlassButton(
         contentAlignment = Alignment.Center
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
@@ -477,16 +594,6 @@ fun GlassButton(
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
-            )
-        }
-        // Sleek iOS 27 slim neon loading bar anchored cleanly along the bottom edge when applying
-        if (loading) {
-            NeonWavePreviewBar(
-                color = loaderColor,
-                height = 3.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 12.dp, vertical = 2.dp)
             )
         }
     }

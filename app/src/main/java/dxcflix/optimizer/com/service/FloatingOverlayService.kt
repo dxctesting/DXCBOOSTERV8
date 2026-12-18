@@ -1,5 +1,6 @@
 package dxcflix.optimizer.com.service
 
+import android.annotation.SuppressLint
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.LayoutTransition
@@ -1114,7 +1115,6 @@ class FloatingOverlayService : Service() {
         val game = core.gameLibrary.find(activePkg)
         val rightEdge = game?.floating?.edgeRight ?: true
         val existing = rootView
-        val shouldAnimateOut = existing != null && currentMode == FloatingMode.FULL
 
         fun commitEdgeMode() {
             currentMode = FloatingMode.EDGE_HIDDEN
@@ -1126,7 +1126,7 @@ class FloatingOverlayService : Service() {
             }
         }
 
-        if (shouldAnimateOut && existing != null) {
+        if (existing != null && currentMode == FloatingMode.FULL) {
             val outX = (if (rightEdge) existing.width.coerceAtLeast(dp(260)) else -existing.width.coerceAtLeast(dp(260))).toFloat()
             existing.animate()
                 .translationX(outX)
@@ -1298,9 +1298,12 @@ class FloatingOverlayService : Service() {
             toast("Screenshot shortcut requires Shizuku shell connection (use device buttons otherwise).")
             return
         }
-        val outPath = "/sdcard/Pictures/DXCBOOSTER_${System.currentTimeMillis()}.png"
+        val picturesDir = android.os.Environment.getExternalStoragePublicDirectory(
+            android.os.Environment.DIRECTORY_PICTURES
+        ).absolutePath
+        val outPath = "$picturesDir/DXCBOOSTER_${System.currentTimeMillis()}.png"
         val res = withContext(Dispatchers.IO) {
-            core.shizuku.exec("mkdir -p /sdcard/Pictures && screencap -p '$outPath'", 10_000)
+            core.shizuku.exec("mkdir -p '$picturesDir' && screencap -p '$outPath'", 10_000)
         }
         if (res.ok) {
             core.logger.log(Tag.FLOAT, Status.OK, "Screenshot saved: $outPath")
@@ -1424,6 +1427,7 @@ class FloatingOverlayService : Service() {
             setOnClickListener { onClick() }
         }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun attachPressAnimation(view: View) {
         view.setOnTouchListener { v, event ->
             when (event.actionMasked) {
@@ -1535,6 +1539,7 @@ class FloatingOverlayService : Service() {
         return RippleDrawable(rippleColor, layers, mask)
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun attachDragAndTap(
         view: View,
         locked: Boolean,
@@ -1599,6 +1604,7 @@ class FloatingOverlayService : Service() {
      * - Drag vertically -> smoothly repositions Slide Bar along screen edge & saves edgeY
      * - Drag across screen midpoint -> flips Slide Bar to opposite edge & saves edgeRight
      */
+    @SuppressLint("ClickableViewAccessibility")
     private fun attachEdgeSlideBarGestures(
         view: View,
         currentlyRightEdge: Boolean,

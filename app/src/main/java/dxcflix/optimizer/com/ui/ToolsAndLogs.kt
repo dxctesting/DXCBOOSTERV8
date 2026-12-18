@@ -4,10 +4,22 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -96,7 +108,22 @@ internal fun ToolsPage(
 
     AnimatedContent(
         targetState = subView,
-        transitionSpec = { fadeIn() togetherWith fadeOut() },
+        transitionSpec = {
+            val entering = targetState != ToolsSubView.HUB
+            val dir = if (entering) 1 else -1
+            (slideInHorizontally(
+                animationSpec = spring(dampingRatio = 0.85f, stiffness = 430f),
+                initialOffsetX = { full -> dir * (full / 5) }
+            ) + fadeIn(tween(200, easing = FastOutSlowInEasing)) + scaleIn(
+                initialScale = 0.975f,
+                animationSpec = tween(210, easing = FastOutSlowInEasing)
+            )).togetherWith(
+                slideOutHorizontally(
+                    animationSpec = tween(160, easing = FastOutSlowInEasing),
+                    targetOffsetX = { full -> -dir * (full / 6) }
+                ) + fadeOut(tween(130))
+            )
+        },
         label = "toolsSubView"
     ) { view ->
         when (view) {
@@ -160,9 +187,9 @@ private fun ToolsHubContent(
     val safeState by core.safeBackupShare.safeMode.collectAsStateWithLifecycle()
     val ruleCount by core.automation.rules.collectAsStateWithLifecycle()
 
-    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Phase 4 Automation, Hybrid Advisor & Studio Hub
-        GlassCard(tint = NeonCyan, blurEnabled = false) {
+        GlassCard(modifier = Modifier.staggeredReveal(0), tint = NeonCyan, blurEnabled = false) {
             Text(
                 "AUTOMATION, ADVISOR & STUDIO",
                 color = NeonCyan,
@@ -237,7 +264,7 @@ private fun ToolsHubContent(
         }
 
         // Phase 3 Analytics & Diagnostics Command Hub
-        GlassCard(tint = Neon, blurEnabled = false) {
+        GlassCard(modifier = Modifier.staggeredReveal(1), tint = Neon, blurEnabled = false) {
             Text(
                 "ANALYTICS & DIAGNOSTICS HUB",
                 color = Neon,
@@ -397,27 +424,39 @@ private fun ToolsHubContent(
             }
         }
 
-        GlassButton(
-            text = "Re-apply Active Boosts (After Reboot)",
-            modifier = Modifier.fillMaxWidth(),
-            tint = Neon,
-            enabled = idle,
-            icon = Icons.Default.Refresh,
-            loading = busy != null && !pinging
-        ) {
-            work.launch { booster.reapply() }
+        // Reboot Recovery & Help Footer grouped inside a crisp glass card (zero floating gaps)
+        GlassCard(modifier = Modifier.staggeredReveal(4), tint = Neon, blurEnabled = false) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("SYSTEM RECOVERY & HELP", color = Neon, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                AccentBadge("Journal: ${booster.modifiedCount()}", NeonCyan)
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Re-apply active boosts cleanly after device reboot or view the discreet Floating Color Wave Legend & About info.",
+                color = Dim,
+                fontSize = 11.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            GlassButton(
+                text = "Re-apply Active Boosts (After Reboot)",
+                modifier = Modifier.fillMaxWidth(),
+                tint = Neon,
+                enabled = idle,
+                icon = Icons.Default.Refresh,
+                loading = busy != null && !pinging
+            ) {
+                work.launch { booster.reapply() }
+            }
+            Spacer(Modifier.height(8.dp))
+            GlassButton(
+                text = "Help · Color Wave Legend & About DXCFLIX STUDIO",
+                modifier = Modifier.fillMaxWidth().testTag("tools_footer_help_btn"),
+                tint = Color.White,
+                icon = Icons.AutoMirrored.Filled.HelpOutline,
+                onClick = onOpenHelpAbout
+            )
         }
-        Text("Modified system values in undo journal: ${booster.modifiedCount()}", color = Dim, fontSize = 12.sp)
-
-        // Discreet Help, Color Alert Legend & About footer (tucked unobtrusively at the very end)
-        GlassButton(
-            text = "Help · Color Wave Legend & About DXCFLIX STUDIO",
-            modifier = Modifier.fillMaxWidth().testTag("tools_footer_help_btn"),
-            tint = Color.White,
-            icon = Icons.AutoMirrored.Filled.HelpOutline,
-            onClick = onOpenHelpAbout
-        )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
     }
 }
 
@@ -430,18 +469,34 @@ private fun HubTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val animMult = LocalThemeStudio.current.animationIntensity.speedMultiplier
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && animMult > 0f) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 520f),
+        label = "hubTilePress"
+    )
     Column(
         modifier
-            .heightIn(min = 74.dp)
+            .heightIn(min = 70.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .liquidGlass(16.dp, tint = tint, blurEnabled = false)
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = source,
+                indication = ripple(color = tint.copy(alpha = 0.42f)),
+                onClick = onClick
+            )
             .padding(11.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Icon(icon, contentDescription = title, tint = tint, modifier = Modifier.size(20.dp))
         Spacer(Modifier.height(4.dp))
         Text(title, color = Color.White, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(subtitle, color = tint.copy(alpha = 0.85f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(subtitle, color = tint.copy(alpha = 0.88f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -478,14 +533,52 @@ internal fun LogsPage(booster: Booster, onReport: () -> Unit) {
                 booster.log.clear()
             }
         }
+        // Live Telemetry Log Counter Strip
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            AccentBadge("Total: ${all.size}", NeonPink)
+            AccentBadge("OK: ${all.count { it.status == Status.OK }}", Neon)
+            AccentBadge("Warn: ${all.count { it.status == Status.WARN }}", Amber)
+            AccentBadge("Err: ${all.count { it.status == Status.ERR }}", Danger)
+        }
         LazyColumn(
             Modifier.fillMaxSize().liquidGlass(20.dp, NeonPink, blurEnabled = false).padding(12.dp),
             state = list,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (shown.isEmpty()) {
-                item {
-                    Text("No logs match the current filter.", color = Dim, fontSize = 12.sp)
+                item(key = "logs_empty_card") {
+                    GlassCard(modifier = Modifier.staggeredReveal(0), tint = NeonCyan, blurEnabled = false) {
+                        Text(
+                            if (all.isEmpty()) "Execution Audit Log Ready" else "No Entries Match Active Filter",
+                            color = Color.White,
+                            fontFamily = SpaceGroteskFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            if (all.isEmpty()) {
+                                "Every boost, game session, Shizuku shell command, module run, thermal alert, and automation trigger is recorded here in real time."
+                            } else {
+                                "Filter '${filter?.name ?: "All Tags"}' (${if (errorsOnly) "Errors Only" else "All Levels"}) matched 0 of ${all.size} captured events."
+                            },
+                            color = Dim,
+                            fontSize = 12.sp
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (filter != null || errorsOnly) {
+                                GlassButton("Reset Filters", Modifier.weight(1f), NeonCyan) {
+                                    filter = null
+                                    errorsOnly = false
+                                }
+                            }
+                            GlassButton("Open Report", Modifier.weight(1f), Amber, icon = Icons.Default.Report, onClick = onReport)
+                        }
+                    }
                 }
             }
             items(shown, key = { it.id }) { e ->

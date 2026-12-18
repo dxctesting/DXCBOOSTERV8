@@ -63,7 +63,7 @@ class GamingFocusManager(
                 prefs.edit()
                     .putInt(KEY_PREV_FILTER, nm.currentInterruptionFilter)
                     .putBoolean(KEY_HAS_SNAPSHOT, true)
-                    .commit()
+                    .apply()
             }
             val targetFilter = if (strictAlarmsOnly) {
                 NotificationManager.INTERRUPTION_FILTER_ALARMS

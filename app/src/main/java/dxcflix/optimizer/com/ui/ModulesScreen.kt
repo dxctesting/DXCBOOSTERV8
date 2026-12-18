@@ -10,12 +10,25 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,18 +40,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,23 +79,88 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dxcflix.optimizer.com.core.CoreEngine
+import dxcflix.optimizer.com.core.Status
+import dxcflix.optimizer.com.core.Tag
 import dxcflix.optimizer.com.module.InstalledModule
 import dxcflix.optimizer.com.module.ModuleAction
 import dxcflix.optimizer.com.module.ModuleActionType
 import dxcflix.optimizer.com.module.ModuleCompatibility
 import dxcflix.optimizer.com.module.ModuleInspectionResult
+import dxcflix.optimizer.com.shell.ShizukuState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 private enum class ModulesSubTab(val label: String) {
-    INSTALLED("Installed"),
-    HISTORY("Action History")
+    OVERVIEW("Installed"),
+    QUICK_PACKS("Quick Packs"),
+    HISTORY("History")
 }
+
+private data class BuiltInQuickPack(
+    val id: String,
+    val title: String,
+    val badge: String,
+    val accent: Color,
+    val description: String,
+    val permissions: List<String>,
+    val primaryLabel: String,
+    val primaryCmd: String,
+    val restoreLabel: String? = null,
+    val restoreCmd: String? = null
+)
+
+private val BUILT_IN_QUICK_PACKS = listOf(
+    BuiltInQuickPack(
+        id = "anim_scale_pack",
+        title = "Fluid Animation Scale Pack",
+        badge = "SHIZUKU SAFE",
+        accent = NeonCyan,
+        description = "Applies snappy 0.5x window, transition & animator duration scales via standard Android Settings API (or restores 1.0x stock).",
+        permissions = listOf("Shizuku Shell (UID 2000)", "WRITE_SECURE_SETTINGS via shell"),
+        primaryLabel = "Set 0.5x",
+        primaryCmd = "settings put global window_animation_scale 0.5 && settings put global transition_animation_scale 0.5 && settings put global animator_duration_scale 0.5",
+        restoreLabel = "Stock 1.0x",
+        restoreCmd = "settings put global window_animation_scale 1.0 && settings put global transition_animation_scale 1.0 && settings put global animator_duration_scale 1.0"
+    ),
+    BuiltInQuickPack(
+        id = "thermal_display_probe",
+        title = "Thermal & Display Telemetry Pack",
+        badge = "READ-ONLY",
+        accent = NeonOrange,
+        description = "Inspects Android thermal service status, current display refresh mode, and surface flinger frame latency budget with zero system changes.",
+        permissions = listOf("Shizuku Shell (UID 2000)", "Read-only dumpsys"),
+        primaryLabel = "Run Probe",
+        primaryCmd = "dumpsys thermalservice | head -n 22"
+    ),
+    BuiltInQuickPack(
+        id = "standby_audit_pack",
+        title = "Background Standby Audit Pack",
+        badge = "READ-ONLY",
+        accent = Neon,
+        description = "Checks active App Standby bucket policy and trim-memory readiness for installed games without killing protected system services.",
+        permissions = listOf("Shizuku Shell (UID 2000)", "Read-only am query"),
+        primaryLabel = "Audit Now",
+        primaryCmd = "am get-standby-bucket && dumpsys meminfo | head -n 18"
+    ),
+    BuiltInQuickPack(
+        id = "gpu_driver_audit",
+        title = "GPU & Vulkan Driver Inspector",
+        badge = "READ-ONLY",
+        accent = NeonYellow,
+        description = "Reads hardware OpenGL ES, Vulkan, and SurfaceFlinger renderer properties directly from Android system properties.",
+        permissions = listOf("Shizuku Shell (UID 2000)", "Read-only getprop"),
+        primaryLabel = "Inspect GPU",
+        primaryCmd = "getprop ro.hardware.egl && getprop ro.hardware.vulkan && getprop debug.hwui.renderer && getprop ro.surface_flinger.use_content_detection_for_refresh_rate"
+    )
+)
 
 private data class PendingCommandConfirm(
     val title: String,
@@ -92,27 +177,79 @@ fun ModulesPage(core: CoreEngine) {
     val modules by core.moduleManager.modules.collectAsStateWithLifecycle()
     val moduleLogs by core.moduleManager.moduleLogs.collectAsStateWithLifecycle()
     val actionHistory by core.moduleManager.actionHistory.collectAsStateWithLifecycle()
+    val shizukuState by core.shizuku.state.collectAsStateWithLifecycle()
+    val plugins by core.plugins.plugins.collectAsStateWithLifecycle()
 
-    var subTab by rememberSaveable { mutableStateOf(ModulesSubTab.INSTALLED) }
+    var subTab by rememberSaveable { mutableStateOf(ModulesSubTab.OVERVIEW) }
     var selectedModuleId by rememberSaveable { mutableStateOf<String?>(null) }
     var webUiModuleId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingConfirm by remember { mutableStateOf<PendingCommandConfirm?>(null) }
     var pendingZipUri by remember { mutableStateOf<Uri?>(null) }
     var pendingInspection by remember { mutableStateOf<ModuleInspectionResult?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
-    var runningAction by remember { mutableStateOf(false) }
+    var runningActionId by remember { mutableStateOf<String?>(null) }
+    var inspectingZip by remember { mutableStateOf(false) }
+    var quickCheckBusy by remember { mutableStateOf(false) }
+    var lastPackOutput by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
-                core.moduleManager.inspectZipUri(uri)
-                    .onSuccess {
-                        pendingZipUri = uri
-                        pendingInspection = it
-                    }
-                    .onFailure { importError = it.message ?: "Could not inspect module ZIP." }
+                inspectingZip = true
+                try {
+                    core.moduleManager.inspectZipUri(uri)
+                        .onSuccess {
+                            pendingZipUri = uri
+                            pendingInspection = it
+                        }
+                        .onFailure { importError = it.message ?: "Could not inspect module ZIP." }
+                } finally {
+                    inspectingZip = false
+                }
             }
         }
+    }
+
+    fun launchZipImport() {
+        zipPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+    }
+
+    fun triggerBuiltInPack(pack: BuiltInQuickPack, cmd: String, label: String) {
+        pendingConfirm = PendingCommandConfirm(
+            title = "${pack.title} · $label",
+            permissions = pack.permissions,
+            commandPreview = cmd,
+            onConfirm = {
+                runningActionId = pack.id
+                try {
+                    if (core.shizuku.state.value != ShizukuState.CONNECTED) {
+                        val msg = "Shizuku is offline (${core.shizuku.state.value.name}). Connect Shizuku in Top Bar to run shell packs."
+                        lastPackOutput = "${pack.title} ($label)" to msg
+                        core.logger.log(Tag.MODULE, Status.WARN, msg)
+                        Toast.makeText(context, "Connect Shizuku first", Toast.LENGTH_SHORT).show()
+                        return@PendingCommandConfirm
+                    }
+                    val res = withContext(Dispatchers.IO) { core.shizuku.exec(cmd, 12_000L) }
+                    val output = buildString {
+                        if (res.out.isNotBlank()) append(res.out.trim())
+                        if (res.err.isNotBlank()) {
+                            if (isNotEmpty()) append("\n")
+                            append("ERR: ").append(res.err.trim())
+                        }
+                        if (isEmpty()) append(if (res.ok) "Command completed cleanly (exit 0)." else "Command exited with code ${res.code}.")
+                    }
+                    lastPackOutput = "${pack.title} · $label (exit ${res.code})" to output
+                    core.logger.log(Tag.MODULE, if (res.ok) Status.OK else Status.ERR, "${pack.title} [$label]: exit=${res.code}")
+                    Toast.makeText(
+                        context,
+                        if (res.ok) "${pack.title} applied" else "Failed (exit ${res.code})",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } finally {
+                    runningActionId = null
+                }
+            }
+        )
     }
 
     val selectedModule = modules.find { it.manifest.id == selectedModuleId }
@@ -123,7 +260,7 @@ fun ModulesPage(core: CoreEngine) {
             core = core,
             module = selectedModule,
             logs = moduleLogs[selectedModule.manifest.id].orEmpty(),
-            busy = runningAction,
+            busy = runningActionId != null,
             onBack = { selectedModuleId = null },
             onRequestConfirm = { pendingConfirm = it },
             onOpenWebUi = { webUiModuleId = selectedModule.manifest.id },
@@ -134,18 +271,73 @@ fun ModulesPage(core: CoreEngine) {
         )
     } else {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Shizuku Module Manager", color = NeonPurple, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text("${modules.size} installed · DXC JSON manifest & module.prop check", color = Dim, fontSize = 12.sp)
-                }
-                GlassButton(
-                    text = "Import ZIP",
-                    tint = NeonMagenta,
-                    icon = Icons.Default.Extension,
-                    modifier = Modifier.testTag("modules_import_button")
+            // Top Action Bar (Clean top-aligned buttons + vivid status strip — zero squashing)
+            GlassCard(
+                modifier = Modifier.staggeredReveal(0),
+                tint = NeonPurple,
+                blurEnabled = false
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    zipPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            "SHIZUKU MODULE MANAGER",
+                            color = NeonPurple,
+                            fontFamily = SpaceGroteskFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "${modules.size} ZIP · ${BUILT_IN_QUICK_PACKS.size} Quick Packs · ${plugins.size} Plugins",
+                            color = Dim,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    AccentBadge(
+                        text = if (shizukuState == ShizukuState.CONNECTED) "UID 2000 OK" else "SHIZUKU OFF",
+                        color = if (shizukuState == ShizukuState.CONNECTED) Neon else Amber
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassButton(
+                        text = if (inspectingZip) "Inspecting…" else "Import Module ZIP",
+                        tint = NeonMagenta,
+                        icon = Icons.Default.Extension,
+                        loading = inspectingZip,
+                        modifier = Modifier.weight(1f).testTag("modules_import_button"),
+                        onClick = ::launchZipImport
+                    )
+                    GlassButton(
+                        text = if (quickCheckBusy) "Checking…" else "Env Check",
+                        tint = NeonCyan,
+                        icon = Icons.Default.VerifiedUser,
+                        loading = quickCheckBusy,
+                        modifier = Modifier.weight(0.72f).testTag("modules_env_check_button")
+                    ) {
+                        scope.launch {
+                            quickCheckBusy = true
+                            try {
+                                val diag = withContext(Dispatchers.IO) { core.shizuku.refresh() }
+                                val summary = "Shizuku: ${diag.state.name}\nPrivilege: ${diag.privilegeSummary}\n" +
+                                    "Installed ZIP Modules: ${modules.size}\nBuilt-in Quick Packs: ${BUILT_IN_QUICK_PACKS.size}\n" +
+                                    "Declarative Plugins: ${plugins.size}\nSecurity: Zero-DCL policy enforced (no .dex/.jar/.so loading)."
+                                lastPackOutput = "Environment Compatibility Check" to summary
+                                core.logger.log(Tag.MODULE, Status.OK, "Module environment check completed (${diag.state.name})")
+                            } finally {
+                                quickCheckBusy = false
+                            }
+                        }
+                    }
                 }
             }
 
@@ -156,96 +348,326 @@ fun ModulesPage(core: CoreEngine) {
                 accent = NeonPurple
             ) { subTab = it }
 
-            when (subTab) {
-                ModulesSubTab.INSTALLED -> {
-                    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (modules.isEmpty()) {
-                            item {
-                                GlassCard(tint = NeonPurple, blurEnabled = false) {
-                                    Text("No modules installed", color = Color.White, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            AnimatedVisibility(
+                visible = lastPackOutput != null,
+                enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                lastPackOutput?.let { (title, output) ->
+                    GlassCard(tint = NeonCyan, blurEnabled = false) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                title,
+                                color = NeonCyan,
+                                fontFamily = SpaceGroteskFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = { lastPackOutput = null }) {
+                                Icon(Icons.Default.Close, contentDescription = "Dismiss output", tint = Dim, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        Text(
+                            output,
+                            color = Color.White,
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 10.5.sp,
+                            maxLines = 8,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.Black.copy(alpha = 0.72f))
+                                .padding(8.dp)
+                        )
+                    }
+                }
+            }
+
+            AnimatedContent(
+                targetState = subTab,
+                modifier = Modifier.weight(1f),
+                transitionSpec = {
+                    val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                    (slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = 440f)) { dir * (it / 6) } +
+                        fadeIn(tween(180, easing = FastOutSlowInEasing)))
+                        .togetherWith(
+                            slideOutHorizontally(tween(150)) { -dir * (it / 8) } + fadeOut(tween(130))
+                        )
+                },
+                label = "modulesSubTab"
+            ) { tab ->
+                when (tab) {
+                    ModulesSubTab.OVERVIEW -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (modules.isNotEmpty()) {
+                                item(key = "header_installed") {
+                                    Text(
+                                        "INSTALLED ZIP MODULES (${modules.size})",
+                                        color = NeonPurple,
+                                        fontFamily = SpaceGroteskFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(horizontal = 4.dp)
+                                    )
+                                }
+                                itemsIndexed(modules, key = { _, m -> m.manifest.id }) { idx, mod ->
+                                    val compatColor = compatColor(mod.compatibility)
+                                    GlassCard(
+                                        modifier = Modifier
+                                            .staggeredReveal(idx)
+                                            .clickable { selectedModuleId = mod.manifest.id },
+                                        tint = if (mod.enabled) NeonPurple else compatColor,
+                                        blurEnabled = false
+                                    ) {
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                                Text(mod.manifest.name, color = Color.White, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                                Text("v${mod.manifest.version} · by ${mod.manifest.author}", color = Dim, fontSize = 11.sp)
+                                            }
+                                            NeonSwitch(
+                                                checked = mod.enabled,
+                                                enabled = runningActionId == null && mod.compatibility != ModuleCompatibility.INCOMPATIBLE,
+                                                accent = NeonPurple
+                                            ) { wantEnable ->
+                                                val cmd = if (wantEnable) mod.manifest.enableCommand else mod.manifest.disableCommand
+                                                pendingConfirm = PendingCommandConfirm(
+                                                    title = "${if (wantEnable) "Enable" else "Disable"} ${mod.manifest.name}",
+                                                    permissions = mod.manifest.permissions,
+                                                    commandPreview = if (cmd.isNullOrBlank()) "(No shell command declared — toggles module state)" else core.moduleManager.buildCommandPreview(mod, cmd),
+                                                    onConfirm = {
+                                                        val res = core.moduleManager.setModuleEnabled(mod.manifest.id, wantEnable)
+                                                        Toast.makeText(
+                                                            context,
+                                                            if (res.ok) "${mod.manifest.name} ${if (wantEnable) "enabled" else "disabled"}" else "Failed (exit ${res.code})",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(mod.manifest.description, color = Dim, fontSize = 12.sp, maxLines = 2)
+                                        Spacer(Modifier.height(8.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            AccentBadge(mod.compatibility.label, compatColor)
+                                            if (mod.running) AccentBadge("Running", Neon)
+                                            if (mod.hasSafeWebUi) AccentBadge("WebUI", NeonCyan)
+                                        }
+                                    }
+                                }
+                            } else {
+                                item(key = "zero_zip_guide") {
+                                    GlassCard(
+                                        modifier = Modifier.staggeredReveal(0),
+                                        tint = NeonMagenta,
+                                        blurEnabled = false
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Icon(Icons.Default.Extension, contentDescription = null, tint = NeonMagenta, modifier = Modifier.size(20.dp))
+                                            Text(
+                                                "Ready for Custom ZIP Modules",
+                                                color = Color.White,
+                                                fontFamily = SpaceGroteskFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 15.sp
+                                            )
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            "No external ZIP imported yet. Tap 'Import Module ZIP' above to inspect dxc-module.json or Magisk/Axeron module.prop archives, or run the built-in Shizuku Quick Packs below right away.",
+                                            color = Dim,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Built-in Safe Quick Packs right below so there is NEVER empty background space
+                            item(key = "quick_packs_heading") {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "BUILT-IN SAFE QUICK MODULES",
+                                        color = NeonCyan,
+                                        fontFamily = SpaceGroteskFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                    AccentBadge("TRANSPARENT", NeonCyan)
+                                }
+                            }
+
+                            itemsIndexed(BUILT_IN_QUICK_PACKS, key = { _, p -> "ov_${p.id}" }) { idx, pack ->
+                                QuickPackCard(
+                                    pack = pack,
+                                    index = idx + 1,
+                                    busy = runningActionId == pack.id,
+                                    anyBusy = runningActionId != null,
+                                    onRunPrimary = { triggerBuiltInPack(pack, pack.primaryCmd, pack.primaryLabel) },
+                                    onRunRestore = pack.restoreCmd?.let { rc ->
+                                        { triggerBuiltInPack(pack, rc, pack.restoreLabel ?: "Restore") }
+                                    }
+                                )
+                            }
+
+                            item(key = "compat_guide_card") {
+                                ModuleCompatibilityGuideCard(index = 5, pluginCount = plugins.size)
+                            }
+                        }
+                    }
+
+                    ModulesSubTab.QUICK_PACKS -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            item(key = "qp_intro") {
+                                GlassCard(modifier = Modifier.staggeredReveal(0), tint = NeonCyan, blurEnabled = false) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Default.Speed, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(20.dp))
+                                        Text(
+                                            "Verified Shizuku Quick Packs",
+                                            color = Color.White,
+                                            fontFamily = SpaceGroteskFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.sp
+                                        )
+                                    }
                                     Spacer(Modifier.height(4.dp))
                                     Text(
-                                        "Import a DXC shell module ZIP (dxc-module.json) or inspect a Magisk/Axeron module.prop ZIP for compatibility. Root-only modules are flagged honestly and never silently executed.",
+                                        "Every Quick Pack shows its exact Android shell command and requires explicit confirmation before execution. Safe on non-root Android devices via Shizuku.",
                                         color = Dim,
                                         fontSize = 12.sp
                                     )
                                 }
                             }
-                        }
-                        items(modules, key = { it.manifest.id }) { mod ->
-                            val compatColor = compatColor(mod.compatibility)
-                            GlassCard(
-                                modifier = Modifier.clickable { selectedModuleId = mod.manifest.id },
-                                tint = if (mod.enabled) NeonPurple else compatColor,
-                                blurEnabled = false
-                            ) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                                        Text(mod.manifest.name, color = Color.White, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                        Text("v${mod.manifest.version} · by ${mod.manifest.author}", color = Dim, fontSize = 11.sp)
+                            itemsIndexed(BUILT_IN_QUICK_PACKS, key = { _, p -> "qp_${p.id}" }) { idx, pack ->
+                                QuickPackCard(
+                                    pack = pack,
+                                    index = idx + 1,
+                                    busy = runningActionId == pack.id,
+                                    anyBusy = runningActionId != null,
+                                    onRunPrimary = { triggerBuiltInPack(pack, pack.primaryCmd, pack.primaryLabel) },
+                                    onRunRestore = pack.restoreCmd?.let { rc ->
+                                        { triggerBuiltInPack(pack, rc, pack.restoreLabel ?: "Restore") }
                                     }
-                                    NeonSwitch(
-                                        checked = mod.enabled,
-                                        enabled = !runningAction && mod.compatibility != ModuleCompatibility.INCOMPATIBLE,
-                                        accent = NeonPurple
-                                    ) { wantEnable ->
-                                        val cmd = if (wantEnable) mod.manifest.enableCommand else mod.manifest.disableCommand
-                                        pendingConfirm = PendingCommandConfirm(
-                                            title = "${if (wantEnable) "Enable" else "Disable"} ${mod.manifest.name}",
-                                            permissions = mod.manifest.permissions,
-                                            commandPreview = if (cmd.isNullOrBlank()) "(No shell command declared — toggles module state)" else core.moduleManager.buildCommandPreview(mod, cmd),
-                                            onConfirm = {
-                                                val res = core.moduleManager.setModuleEnabled(mod.manifest.id, wantEnable)
-                                                Toast.makeText(
-                                                    context,
-                                                    if (res.ok) "${mod.manifest.name} ${if (wantEnable) "enabled" else "disabled"}" else "Failed (exit ${res.code})",
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
-                                            }
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.height(6.dp))
-                                Text(mod.manifest.description, color = Dim, fontSize = 12.sp, maxLines = 2)
-                                Spacer(Modifier.height(8.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    AccentBadge(mod.compatibility.label, compatColor)
-                                    if (mod.running) AccentBadge("Running", Neon)
-                                    if (mod.hasSafeWebUi) AccentBadge("WebUI", NeonCyan)
-                                }
+                                )
+                            }
+                            item(key = "qp_guide") {
+                                ModuleCompatibilityGuideCard(index = 5, pluginCount = plugins.size)
                             }
                         }
                     }
-                }
 
-                ModulesSubTab.HISTORY -> {
-                    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (actionHistory.isEmpty()) {
-                            item {
-                                GlassCard(tint = NeonMagenta, blurEnabled = false) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.History, contentDescription = null, tint = NeonMagenta)
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("No module actions recorded yet.", color = Dim, fontSize = 12.sp)
+                    ModulesSubTab.HISTORY -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            item(key = "history_summary") {
+                                GlassCard(modifier = Modifier.staggeredReveal(0), tint = NeonMagenta, blurEnabled = false) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Icon(Icons.Default.History, contentDescription = null, tint = NeonMagenta, modifier = Modifier.size(20.dp))
+                                            Column {
+                                                Text(
+                                                    "Module Execution Audit Trail",
+                                                    color = Color.White,
+                                                    fontFamily = SpaceGroteskFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 14.sp
+                                                )
+                                                Text(
+                                                    "${actionHistory.size} recorded · ${actionHistory.count { it.ok }} succeeded",
+                                                    color = Dim,
+                                                    fontSize = 11.sp
+                                                )
+                                            }
+                                        }
+                                        AccentBadge("AUDITED", NeonMagenta)
                                     }
                                 }
                             }
-                        }
-                        items(actionHistory, key = { it.id }) { h ->
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(GlassDarkSurface.copy(alpha = 0.85f))
-                                    .border(1.dp, (if (h.ok) Neon else Danger).copy(alpha = 0.3f), RoundedCornerShape(14.dp))
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("${h.moduleName} · ${h.actionTitle}", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                    Text(h.time, color = Dim, fontSize = 11.sp)
+
+                            if (actionHistory.isEmpty()) {
+                                item(key = "history_empty_actions") {
+                                    GlassCard(modifier = Modifier.staggeredReveal(1), tint = NeonPurple, blurEnabled = false) {
+                                        Text(
+                                            "No Custom Module Actions Yet",
+                                            color = Color.White,
+                                            fontFamily = SpaceGroteskFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            "Every enable, disable, start, stop, WebUI trigger, or declared module command is logged here with exact exit codes and timestamps.",
+                                            color = Dim,
+                                            fontSize = 12.sp
+                                        )
+                                        Spacer(Modifier.height(10.dp))
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            GlassButton(
+                                                text = "Run Telemetry Probe",
+                                                tint = NeonOrange,
+                                                icon = Icons.Default.PlayArrow,
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                val probe = BUILT_IN_QUICK_PACKS[1]
+                                                triggerBuiltInPack(probe, probe.primaryCmd, probe.primaryLabel)
+                                            }
+                                            GlassButton(
+                                                text = "Import ZIP",
+                                                tint = NeonMagenta,
+                                                icon = Icons.Default.Extension,
+                                                modifier = Modifier.weight(0.8f),
+                                                onClick = ::launchZipImport
+                                            )
+                                        }
+                                    }
                                 }
-                                AccentBadge(if (h.ok) "OK (0)" else "ERR (${h.exitCode})", if (h.ok) Neon else Danger)
+                                item(key = "history_guide") {
+                                    ModuleCompatibilityGuideCard(index = 2, pluginCount = plugins.size)
+                                }
+                            } else {
+                                items(actionHistory, key = { it.id }) { h ->
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(GlassDarkSurface.copy(alpha = 0.88f))
+                                            .border(1.dp, (if (h.ok) Neon else Danger).copy(alpha = 0.34f), RoundedCornerShape(14.dp))
+                                            .padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                            Text("${h.moduleName} · ${h.actionTitle}", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                            Text(h.time, color = Dim, fontSize = 11.sp)
+                                        }
+                                        AccentBadge(if (h.ok) "OK (0)" else "ERR (${h.exitCode})", if (h.ok) Neon else Danger)
+                                    }
+                                }
                             }
                         }
                     }
@@ -281,12 +703,12 @@ fun ModulesPage(core: CoreEngine) {
                     onClick = {
                         val action = confirm.onConfirm
                         pendingConfirm = null
-                        runningAction = true
+                        runningActionId = "confirm_action"
                         scope.launch {
                             try {
                                 action()
                             } finally {
-                                runningAction = false
+                                runningActionId = null
                             }
                         }
                     }
@@ -363,6 +785,114 @@ fun ModulesPage(core: CoreEngine) {
 }
 
 @Composable
+private fun QuickPackCard(
+    pack: BuiltInQuickPack,
+    index: Int,
+    busy: Boolean,
+    anyBusy: Boolean,
+    onRunPrimary: () -> Unit,
+    onRunRestore: (() -> Unit)?
+) {
+    GlassCard(
+        modifier = Modifier.staggeredReveal(index),
+        tint = pack.accent,
+        blurEnabled = false
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                pack.title,
+                color = Color.White,
+                fontFamily = SpaceGroteskFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
+            )
+            AccentBadge(pack.badge, pack.accent)
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(pack.description, color = Dim, fontSize = 11.5.sp)
+        Spacer(Modifier.height(7.dp))
+        Text(
+            pack.primaryCmd,
+            color = pack.accent.copy(alpha = 0.92f),
+            fontFamily = JetBrainsMonoFamily,
+            fontSize = 10.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.Black.copy(alpha = 0.65f))
+                .border(1.dp, pack.accent.copy(alpha = 0.24f), RoundedCornerShape(10.dp))
+                .padding(horizontal = 9.dp, vertical = 6.dp)
+        )
+        Spacer(Modifier.height(9.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassButton(
+                text = if (busy) "Running…" else pack.primaryLabel,
+                tint = pack.accent,
+                icon = Icons.Default.PlayArrow,
+                enabled = !anyBusy,
+                loading = busy,
+                modifier = Modifier.weight(1f).testTag("quick_pack_${pack.id}"),
+                onClick = onRunPrimary
+            )
+            if (onRunRestore != null && pack.restoreLabel != null) {
+                GlassButton(
+                    text = pack.restoreLabel,
+                    tint = Color.White,
+                    icon = Icons.Default.Build,
+                    enabled = !anyBusy,
+                    modifier = Modifier.weight(0.85f),
+                    onClick = onRunRestore
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModuleCompatibilityGuideCard(index: Int, pluginCount: Int) {
+    GlassCard(
+        modifier = Modifier.staggeredReveal(index),
+        tint = ElectricBlue,
+        blurEnabled = false
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Default.Security, contentDescription = null, tint = ElectricBlue, modifier = Modifier.size(19.dp))
+            Text(
+                "SUPPORTED FORMATS & SAFETY SPEC",
+                color = ElectricBlue,
+                fontFamily = SpaceGroteskFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        SpecBullet(Icons.Default.CheckCircle, Neon, "DXC Shell Modules (dxc-module.json)", "Full support for declared actions, toggles, parameters & sandboxed local webroot/ WebUI.")
+        Spacer(Modifier.height(6.dp))
+        SpecBullet(Icons.Default.Info, Amber, "Magisk / Axeron Archives (module.prop)", "Automatically inspected for compatibility. Root-only /system or binary overlays are flagged honestly.")
+        Spacer(Modifier.height(6.dp))
+        SpecBullet(Icons.Default.VerifiedUser, NeonPurple, "Declarative Plugins ($pluginCount registered)", "Zero dynamic code loading (.dex/.jar/.so strictly blocked). Manage JSON packs in Tools → Cloud & Plugins.")
+    }
+}
+
+@Composable
+private fun SpecBullet(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, title: String, detail: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp).padding(top = 2.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            Text(detail, color = Dim, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
 private fun ModuleDetailsView(
     core: CoreEngine,
     module: InstalledModule,
@@ -379,7 +909,7 @@ private fun ModuleDetailsView(
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
@@ -394,7 +924,7 @@ private fun ModuleDetailsView(
             }
         }
 
-        GlassCard(tint = compatColor, blurEnabled = false) {
+        GlassCard(modifier = Modifier.staggeredReveal(0), tint = compatColor, blurEnabled = false) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 AccentBadge(module.compatibility.label, compatColor)
                 AccentBadge(module.manifest.format.name, NeonPurple)
@@ -409,8 +939,7 @@ private fun ModuleDetailsView(
             }
         }
 
-        // Lifecycle controls (Enable/Disable, Start/Stop, WebUI)
-        GlassCard(tint = NeonPurple, blurEnabled = false) {
+        GlassCard(modifier = Modifier.staggeredReveal(1), tint = NeonPurple, blurEnabled = false) {
             ToggleHeader(
                 title = "Module Enabled",
                 subtitle = if (module.enabled) "Active" else "Disabled",
@@ -439,6 +968,7 @@ private fun ModuleDetailsView(
                         modifier = Modifier.weight(1f),
                         tint = Neon,
                         enabled = canRun && module.manifest.startCommand != null,
+                        loading = busy,
                         icon = Icons.Default.PlayArrow
                     ) {
                         val cmd = module.manifest.startCommand ?: return@GlassButton
@@ -483,9 +1013,8 @@ private fun ModuleDetailsView(
             }
         }
 
-        // Declared Actions — wired directly to real manifest commands with confirmation
         if (module.manifest.actions.isNotEmpty()) {
-            GlassCard(tint = NeonMagenta, blurEnabled = false) {
+            GlassCard(modifier = Modifier.staggeredReveal(2), tint = NeonMagenta, blurEnabled = false) {
                 Text("DECLARED MODULE ACTIONS", color = NeonMagenta, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -518,9 +1047,8 @@ private fun ModuleDetailsView(
             }
         }
 
-        // Module Settings
         if (module.manifest.settings.isNotEmpty()) {
-            GlassCard(tint = ElectricBlue, blurEnabled = false) {
+            GlassCard(modifier = Modifier.staggeredReveal(3), tint = ElectricBlue, blurEnabled = false) {
                 Text("MODULE SETTINGS", color = ElectricBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 module.manifest.settings.forEach { def ->
@@ -542,8 +1070,7 @@ private fun ModuleDetailsView(
             }
         }
 
-        // Per-module Logs
-        GlassCard(tint = NeonCyan, blurEnabled = false) {
+        GlassCard(modifier = Modifier.staggeredReveal(4), tint = NeonCyan, blurEnabled = false) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("MODULE LOGS (${logs.size})", color = NeonCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 if (logs.isNotEmpty()) {

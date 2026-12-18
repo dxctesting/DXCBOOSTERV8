@@ -237,11 +237,9 @@ class TelemetryAndThermalEngine(
         if (!permissions.snapshot.value.notificationsGranted) return
         runCatching {
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
-            if (Build.VERSION.SDK_INT >= 26) {
-                nm.createNotificationChannel(
-                    NotificationChannel(ALERT_CHANNEL, "Battery & Thermal Alerts", NotificationManager.IMPORTANCE_DEFAULT)
-                )
-            }
+            nm.createNotificationChannel(
+                NotificationChannel(ALERT_CHANNEL, "Battery & Thermal Alerts", NotificationManager.IMPORTANCE_DEFAULT)
+            )
             val notif = NotificationCompat.Builder(context, ALERT_CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle(title)

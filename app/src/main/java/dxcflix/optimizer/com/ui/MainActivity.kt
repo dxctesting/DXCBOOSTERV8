@@ -4,33 +4,39 @@ import android.Manifest
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import dxcflix.optimizer.com.App
 import dxcflix.optimizer.com.core.configureAppCheck
 import dxcflix.optimizer.com.service.GameGuardService
 
 class MainActivity : ComponentActivity() {
-    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-        (application as App).core.permissions.refresh()
-    }
-
-    private fun requestNotificationsIfNeeded() {
-        if (Build.VERSION.SDK_INT >= 33) {
-            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         configureAppCheck(this, intent)
         enableEdgeToEdge()
-        requestNotificationsIfNeeded()
         val core = (application as App).core
         setContent {
+            val askNotifications = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) {
+                core.permissions.refresh()
+            }
+            val requestNotificationsIfNeeded = {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+            LaunchedEffect(Unit) {
+                if (Build.VERSION.SDK_INT >= 33 && !core.permissions.snapshot.value.notificationsGranted) {
+                    askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
             DxcTheme {
-                Root(core = core, onRequestNotifications = ::requestNotificationsIfNeeded)
+                Root(core = core, onRequestNotifications = requestNotificationsIfNeeded)
             }
         }
     }

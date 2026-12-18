@@ -136,6 +136,7 @@ class Store(context: Context) {
 
     // Undo journal. commit() on purpose: it must be on disk before the system is changed.
     fun journal(): String = prefs.getString("journal", "{}")!!
+    @android.annotation.SuppressLint("ApplySharedPref")
     fun saveJournal(json: String) {
         prefs.edit().putString("journal", json).commit()
     }

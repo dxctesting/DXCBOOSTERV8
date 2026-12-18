@@ -19,9 +19,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -192,12 +194,19 @@ fun Root(core: CoreEngine, onRequestNotifications: () -> Unit) {
                     onOpenGuide = { showGuide = true },
                     onOpenHelpAbout = { showHelpAbout = true }
                 )
-                Text(
-                    busy?.let { "● $it…" } ?: " ",
-                    color = page.accent,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-                )
+                AnimatedVisibility(
+                    visible = busy != null,
+                    enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(tween(150)),
+                    exit = shrinkVertically(tween(150)) + fadeOut(tween(120))
+                ) {
+                    Text(
+                        busy?.let { "● $it…" } ?: "",
+                        color = page.accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+                    )
+                }
                 Box(Modifier.weight(1f)) {
                     AnimatedContent(
                         targetState = page,
@@ -549,8 +558,9 @@ private fun SpecStrip(onTapDetails: () -> Unit) {
         }
     }
     GlassCard(
-        modifier = Modifier.clickable(onClick = onTapDetails).testTag("spec_strip_card"),
-        tint = NeonCyan
+        modifier = Modifier.staggeredReveal(0).clickable(onClick = onTapDetails).testTag("spec_strip_card"),
+        tint = NeonCyan,
+        blurEnabled = false
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Metric("RAM FREE", String.format(Locale.US, "%.1f GB", stats.freeGb), "${stats.freePercent}% of ${String.format(Locale.US, "%.0f", stats.totalGb)} GB", Neon)
@@ -633,11 +643,11 @@ private fun BoostPage(
         }
     }
 
-    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SpecStrip(onTapDetails = onOpenDeviceModal)
 
         // Phase 4 Section C: One-Tap Gaming Presets (uses existing 3 PerformanceMode profiles — zero duplicates)
-        GlassCard(tint = Neon, blurEnabled = false) {
+        GlassCard(modifier = Modifier.staggeredReveal(1), tint = Neon, blurEnabled = false) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("ONE-TAP GAMING PRESETS", color = Neon, fontFamily = SpaceGroteskFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 AccentBadge(c.performanceMode.name, Neon)

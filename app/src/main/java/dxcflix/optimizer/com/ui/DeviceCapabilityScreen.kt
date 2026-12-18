@@ -25,7 +25,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,23 +53,36 @@ fun DeviceCapabilitySection(
     val s = LocalStrings.current
     val scope = rememberCoroutineScope()
     val cap by core.deviceCapabilities.capabilities.collectAsStateWithLifecycle()
+    var refreshing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         core.deviceCapabilities.refresh()
     }
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        GlassCard(tint = NeonOrange, blurEnabled = false) {
+        GlassCard(modifier = Modifier.staggeredReveal(0), tint = NeonOrange, blurEnabled = false) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(s.deviceCapabilities, color = NeonOrange, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text("${cap.manufacturer} ${cap.model} (${cap.device})", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(s.deviceCapabilities, color = NeonOrange, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("${cap.manufacturer} ${cap.model} (${cap.device})", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                 }
-                GlassButton("Refresh", tint = NeonYellow, icon = Icons.Default.Refresh) {
-                    scope.launch { core.deviceCapabilities.refresh() }
+                GlassButton(
+                    text = if (refreshing) "Scanning" else "Refresh",
+                    tint = NeonYellow,
+                    icon = Icons.Default.Refresh,
+                    loading = refreshing
+                ) {
+                    scope.launch {
+                        refreshing = true
+                        try {
+                            core.deviceCapabilities.refresh()
+                        } finally {
+                            refreshing = false
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             CapabilityRow("Android OS", "${cap.androidVersion} (API ${cap.apiLevel}) · Patch ${cap.securityPatch.ifBlank { "-" }}")
             CapabilityRow("SoC / CPU", "${cap.socModel} · ${cap.cpuCores} cores (${cap.cpuAbis.firstOrNull() ?: "-"})")
             CapabilityRow(
@@ -107,14 +123,14 @@ fun DeviceCapabilitySection(
             CapabilityRow("Shizuku", cap.shizuku?.privilegeSummary ?: "Checking...")
         }
 
-        GlassCard(tint = NeonYellow, blurEnabled = false) {
+        GlassCard(modifier = Modifier.staggeredReveal(1), tint = NeonYellow, blurEnabled = false) {
             Text("SUPPORTED & UNSUPPORTED FEATURES", color = NeonYellow, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             cap.features.forEach { f ->
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 5.dp)
+                        .padding(vertical = 4.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(Color.Black.copy(alpha = 0.5f))
                         .padding(10.dp),
@@ -147,12 +163,12 @@ fun PermissionManagerCard(
     val context = LocalContext.current
     val snap by core.permissions.snapshot.collectAsStateWithLifecycle()
 
-    GlassCard(tint = NeonCyan, blurEnabled = false) {
+    GlassCard(modifier = Modifier.staggeredReveal(2), tint = NeonCyan, blurEnabled = false) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Security, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(s.permissionsTitle, color = NeonCyan, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(s.permissionsTitle, color = NeonCyan, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
             GlassButton("Setup Guide", tint = NeonCyan, onClick = onOpenGuide)
         }

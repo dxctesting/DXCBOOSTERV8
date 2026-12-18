@@ -94,11 +94,9 @@ class NetworkMonitorOverlayService : Service() {
 
     private fun startForegroundCompat() {
         val nm = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= 26) {
-            nm?.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Floating Network Monitor", NotificationManager.IMPORTANCE_LOW)
-            )
-        }
+        nm?.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "Floating Network Monitor", NotificationManager.IMPORTANCE_LOW)
+        )
         val stopPending = PendingIntent.getService(
             this, 42,
             Intent(this, NetworkMonitorOverlayService::class.java).setAction(ACTION_STOP),
@@ -182,12 +180,7 @@ class NetworkMonitorOverlayService : Service() {
         container.addView(topRow)
         container.addView(metrics)
 
-        val overlayType = if (Build.VERSION.SDK_INT >= 26) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
-        }
+        val overlayType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,

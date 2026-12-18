@@ -6,14 +6,25 @@ import android.graphics.drawable.Drawable
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material3.ripple
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -124,7 +135,22 @@ fun GamesPage(core: CoreEngine) {
     Box(Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = subView,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            transitionSpec = {
+                val entering = targetState != GamesSubView.LIBRARY
+                val dir = if (entering) 1 else -1
+                (slideInHorizontally(
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 430f),
+                    initialOffsetX = { full -> dir * (full / 5) }
+                ) + fadeIn(tween(200, easing = FastOutSlowInEasing)) + scaleIn(
+                    initialScale = 0.975f,
+                    animationSpec = tween(210, easing = FastOutSlowInEasing)
+                )).togetherWith(
+                    slideOutHorizontally(
+                        animationSpec = tween(160, easing = FastOutSlowInEasing),
+                        targetOffsetX = { full -> -dir * (full / 6) }
+                    ) + fadeOut(tween(130))
+                )
+            },
             label = "gamesSubView"
         ) { view ->
             when (view) {
@@ -238,7 +264,7 @@ private fun GamingLibraryContent(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Header & Add Your Game
-        GlassCard(tint = NeonYellow) {
+        GlassCard(modifier = Modifier.staggeredReveal(0), tint = NeonYellow, blurEnabled = false) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -401,15 +427,31 @@ private fun GamingLibraryContent(
 
         // Game Cards List
         if (displayed.isEmpty()) {
-            GlassCard(tint = Dim, blurEnabled = false) {
-                Icon(Icons.Default.SportsEsports, contentDescription = null, tint = NeonYellow, modifier = Modifier.size(34.dp))
-                Spacer(Modifier.height(6.dp))
-                Text("No games matched", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Text(
-                    "Tap 'Add Your Game' above to pick any installed Android game or add a custom entry.",
-                    color = Dim,
-                    fontSize = 12.sp
-                )
+            GlassCard(modifier = Modifier.staggeredReveal(1), tint = NeonYellow, blurEnabled = false) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Default.SportsEsports, contentDescription = null, tint = NeonYellow, modifier = Modifier.size(30.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (query.isNotBlank()) "No games matched '$query'" else "Build Your Gaming Deck",
+                            color = Color.White,
+                            fontFamily = SpaceGroteskFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            "Add any installed Android game to unlock per-game Smart Profiles, Floating Drawer, Gaming Focus & Session History 2.0.",
+                            color = Dim,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassButton("Add Your Game", Modifier.weight(1f), NeonYellow, icon = Icons.Default.Add, onClick = onAddGame)
+                    if (query.isNotBlank()) {
+                        GlassButton("Clear Search", Modifier.weight(0.8f), NeonCyan) { query = "" }
+                    }
+                }
             }
         } else {
             displayed.forEach { game ->
@@ -435,18 +477,34 @@ private fun StudioShortcutCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val animMult = LocalThemeStudio.current.animationIntensity.speedMultiplier
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && animMult > 0f) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 520f),
+        label = "studioCardPress"
+    )
     Column(
         modifier
-            .heightIn(min = 84.dp)
+            .heightIn(min = 82.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .liquidGlass(18.dp, tint = tint, blurEnabled = false)
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = source,
+                indication = ripple(color = tint.copy(alpha = 0.42f)),
+                onClick = onClick
+            )
             .padding(12.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Icon(icon, contentDescription = title, tint = tint, modifier = Modifier.size(22.dp))
         Spacer(Modifier.height(6.dp))
         Text(title, color = Color.White, fontFamily = SpaceGroteskFamily, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(subtitle, color = tint.copy(alpha = 0.85f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(subtitle, color = tint.copy(alpha = 0.88f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

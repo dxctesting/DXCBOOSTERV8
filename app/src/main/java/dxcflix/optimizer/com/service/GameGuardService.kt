@@ -83,9 +83,7 @@ class GameGuardService : Service() {
             if (config.autoSession || hasFloatingGames || hasAutoRules) {
                 val top = detector.detectForegroundPackage(booster)
                 val tracked = core.gameLibrary.allTrackedPackages() + config.customApp
-                val isGame = top != null && top in tracked
-
-                if (isGame && top != null) {
+                if (top != null && top in tracked) {
                     away = 0
                     if (activeGamePkg != top) {
                         if (activeGamePkg != null) {
