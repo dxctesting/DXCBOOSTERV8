@@ -121,10 +121,10 @@ fun Backdrop(
             val radius = size.width * r
             drawCircle(Brush.radialGradient(listOf(color, Color.Transparent), c, radius), radius, c)
         }
-        blob(c1.copy(alpha = 0.28f), 0.10f + 0.30f * t1, 0.08f + 0.09f * t2, 0.64f)
-        blob(c2.copy(alpha = 0.22f), 0.92f - 0.28f * t2, 0.44f - 0.10f * t1, 0.68f)
-        blob(c3.copy(alpha = 0.20f), 0.20f + 0.38f * t1, 0.88f - 0.12f * t2, 0.72f)
-        blob(c1.copy(alpha = 0.11f), 0.78f - 0.22f * t1, 0.92f - 0.06f * t1, 0.50f)
+        blob(c1.copy(alpha = 0.38f), 0.10f + 0.30f * t1, 0.08f + 0.09f * t2, 0.68f)
+        blob(c2.copy(alpha = 0.32f), 0.92f - 0.28f * t2, 0.42f - 0.10f * t1, 0.72f)
+        blob(c3.copy(alpha = 0.28f), 0.20f + 0.38f * t1, 0.86f - 0.12f * t2, 0.76f)
+        blob(c1.copy(alpha = 0.18f), 0.78f - 0.22f * t1, 0.92f - 0.06f * t1, 0.56f)
     }
 }
 
@@ -198,9 +198,9 @@ fun Modifier.liquidGlass(
     val lens = remember(blurEnabled) {
         if (blurEnabled && Build.VERSION.SDK_INT >= 33) runCatching { Lens() }.getOrNull() else null
     }
-    val blurPx = with(density) { 22.dp.toPx() }
+    val blurPx = with(density) { 26.dp.toPx() }
     val cornerPx = with(density) { corner.toPx() }
-    val depthPx = with(density) { 15.dp.toPx() }
+    val depthPx = with(density) { 18.dp.toPx() }
     val fallbackBlurEffect = remember(blurEnabled, blurPx) {
         if (blurEnabled && Build.VERSION.SDK_INT in 31..32) {
             AndroidRenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP).asComposeRenderEffect()
@@ -224,39 +224,68 @@ fun Modifier.liquidGlass(
                     translate(-position.x, -position.y) { drawLayer(backdrop) }
                 }
                 drawLayer(layer)
+                // Subtle translucent dark frost so bright aurora stays crisp & readable
+                drawRect(Color(0xFF070C14).copy(alpha = 0.28f))
             } else {
-                drawRect(GlassDarkSurface.copy(alpha = 0.86f))
+                // Translucent frosted crystal glass surface so aurora orbs glow visibly through every card
+                drawRect(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFF142236).copy(alpha = 0.54f),
+                            Color(0xFF0A1220).copy(alpha = 0.44f),
+                            Color(0xFF060A13).copy(alpha = 0.58f)
+                        ),
+                        start = Offset.Zero,
+                        end = Offset(size.width, size.height)
+                    )
+                )
             }
-            // Layered translucent tint wash
+            // Layered translucent tint refraction wash
             drawRect(
                 Brush.verticalGradient(
                     listOf(
-                        tint.copy(alpha = 0.14f),
-                        tint.copy(alpha = 0.05f),
-                        Color.Black.copy(alpha = 0.12f)
+                        tint.copy(alpha = 0.18f),
+                        tint.copy(alpha = 0.06f),
+                        Color.Black.copy(alpha = 0.10f)
                     )
                 )
             )
-            // iOS 26/27 Liquid Glass top specular reflection sheen
-            val sheenHeight = (size.height * 0.42f).coerceAtMost(56f)
+            // Luminous top specular liquid reflection sheen
+            val sheenHeight = (size.height * 0.46f).coerceAtMost(72f)
             drawRoundRect(
                 brush = Brush.verticalGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.24f),
+                        Color.White.copy(alpha = 0.06f),
+                        Color.Transparent
+                    ),
                     startY = 0f,
                     endY = sheenHeight
                 ),
                 size = Size(size.width, sheenHeight),
                 cornerRadius = CornerRadius(cornerPx, cornerPx)
             )
+            // Subtle diagonal crystal light catch across upper-left facet
+            drawRect(
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.12f),
+                        Color.Transparent,
+                        tint.copy(alpha = 0.08f)
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width * 0.85f, size.height * 0.85f)
+                )
+            )
         }
         .border(
-            1.15.dp,
+            1.25.dp,
             Brush.linearGradient(
                 listOf(
-                    Color.White.copy(alpha = 0.48f),
-                    tint.copy(alpha = 0.30f),
-                    Color.White.copy(alpha = 0.07f),
-                    tint.copy(alpha = 0.42f)
+                    Color.White.copy(alpha = 0.64f),
+                    tint.copy(alpha = 0.40f),
+                    Color.White.copy(alpha = 0.12f),
+                    tint.copy(alpha = 0.50f)
                 )
             ),
             shape
