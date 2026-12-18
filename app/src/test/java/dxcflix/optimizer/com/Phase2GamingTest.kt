@@ -164,4 +164,30 @@ class Phase2GamingTest {
         assertEquals(41.5f, record!!.peakTempC, 0.01f)
         assertTrue(record.durationMs >= 1_000L)
     }
+
+    @Test
+    fun edgeTabConfig_persistsSideAndVerticalAnchorSafely() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val core = CoreEngine(ctx)
+
+        core.gameLibrary.addCustomGame("Free Fire", GameLibraryManager.FREE_FIRE_PKG)
+        core.gameLibrary.updateFloatingConfig(GameLibraryManager.FREE_FIRE_PKG) {
+            it.copy(enabled = true, mode = FloatingMode.FULL, edgeRight = false, edgeY = 410)
+        }
+
+        val reloaded = CoreEngine(ctx).gameLibrary.find(GameLibraryManager.FREE_FIRE_PKG)
+        assertNotNull(reloaded)
+        assertTrue(reloaded!!.floating.enabled)
+        assertEquals(FloatingMode.FULL, reloaded.floating.mode)
+        assertFalse(reloaded.floating.edgeRight)
+        assertEquals(410, reloaded.floating.edgeY)
+
+        // Backwards compatibility: legacy JSON missing edgeRight / edgeY loads safe defaults
+        val legacyJson = """[{"pkg":"com.dts.freefiremax","name":"Free Fire MAX","floating":{"enabled":true,"mode":"COMPACT"}}]"""
+        val parsed = GameLibraryManager.parseEntries(legacyJson)
+        assertEquals(1, parsed.size)
+        assertTrue(parsed[0].floating.edgeRight)
+        assertEquals(260, parsed[0].floating.edgeY)
+        assertEquals(FloatingMode.EDGE_HIDDEN.label, "Edge Tab")
+    }
 }

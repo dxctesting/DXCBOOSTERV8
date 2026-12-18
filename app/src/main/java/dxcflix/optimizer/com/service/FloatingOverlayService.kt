@@ -72,7 +72,10 @@ class FloatingOverlayService : Service() {
     private var autoCloseJob: Job? = null
 
     private var activePkg: String = ""
+    private var activePreview: Boolean = false
     private var currentMode: FloatingMode = FloatingMode.FULL
+    private var lastExpandedMode: FloatingMode = FloatingMode.FULL
+    private var isClosedStandby: Boolean = false
     private var sessionStartMs: Long = System.currentTimeMillis()
     private var lastLatencyMs: Int? = null
     private var lastLatencyCheckAt: Long = 0L
@@ -88,13 +91,45 @@ class FloatingOverlayService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            detachOverlay()
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> {
+                isClosedStandby = false
+                detachOverlay()
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_HIDE_EDGE -> {
+                if (activePkg.isNotBlank() && Settings.canDrawOverlays(this)) {
+                    hideToEdge(showHint = false)
+                    return START_NOT_STICKY
+                }
+            }
+            ACTION_CLOSE_STANDBY -> {
+                if (activePkg.isNotBlank()) {
+                    closeToStandby(showHint = false)
+                    return START_NOT_STICKY
+                }
+            }
+            ACTION_SHOW -> {
+                val requestedPkg = intent.getStringExtra(EXTRA_GAME_PKG).orEmpty().ifBlank { activePkg }
+                val requestedPreview = intent.getBooleanExtra(EXTRA_PREVIEW, activePreview)
+                if (requestedPkg.isNotBlank() && Settings.canDrawOverlays(this)) {
+                    val game = core.gameLibrary.find(requestedPkg)
+                    activePkg = requestedPkg
+                    activePreview = requestedPreview
+                    isClosedStandby = false
+                    val restoreTarget = if (lastExpandedMode == FloatingMode.EDGE_HIDDEN) FloatingMode.FULL else lastExpandedMode
+                    currentMode = restoreTarget
+                    ensureForegroundNotification(game?.name ?: "Game Session")
+                    attachOrRebuildOverlay(game)
+                    startTelemetryTicker()
+                    scheduleAutoCloseIfNeeded(game?.floating)
+                    return START_NOT_STICKY
+                }
+            }
         }
 
-        val pkg = intent?.getStringExtra(EXTRA_GAME_PKG).orEmpty()
+        val pkg = intent?.getStringExtra(EXTRA_GAME_PKG).orEmpty().ifBlank { activePkg }
         val preview = intent?.getBooleanExtra(EXTRA_PREVIEW, false) ?: false
 
         if (!Settings.canDrawOverlays(this)) {
@@ -113,11 +148,17 @@ class FloatingOverlayService : Service() {
             }
         }
 
-        ensureForegroundNotification(game?.name ?: "Game Session")
         activePkg = pkg
-        currentMode = game?.floating?.mode ?: FloatingMode.FULL
+        activePreview = preview
+        isClosedStandby = false
+        val savedMode = game?.floating?.mode ?: FloatingMode.FULL
+        currentMode = if (savedMode == FloatingMode.EDGE_HIDDEN) FloatingMode.FULL else savedMode
+        if (currentMode == FloatingMode.FULL || currentMode == FloatingMode.COMPACT) {
+            lastExpandedMode = currentMode
+        }
         sessionStartMs = core.sessionDetector.activeSession.value?.startedAtMs ?: System.currentTimeMillis()
 
+        ensureForegroundNotification(game?.name ?: "Game Session")
         attachOrRebuildOverlay(game)
         startTelemetryTicker()
         scheduleAutoCloseIfNeeded(game?.floating)
@@ -130,22 +171,7 @@ class FloatingOverlayService : Service() {
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, "Floating Game Panel", NotificationManager.IMPORTANCE_LOW)
             )
-            val open = PendingIntent.getActivity(
-                this, 10, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
-            )
-            val stopIntent = PendingIntent.getService(
-                this, 11, Intent(this, FloatingOverlayService::class.java).setAction(ACTION_STOP),
-                PendingIntent.FLAG_IMMUTABLE
-            )
-            val notif = Notification.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("DXCBOOSTER Floating Panel")
-                .setContentText("Active for $gameName · Tap Hide to dismiss")
-                .setContentIntent(open)
-                .addAction(Notification.Action.Builder(null, "Hide", stopIntent).build())
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .build()
+            val notif = buildOverlayNotification(gameName)
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             } else {
@@ -154,12 +180,85 @@ class FloatingOverlayService : Service() {
         }
     }
 
+    private fun refreshNotification() {
+        runCatching {
+            val gameName = core.gameLibrary.find(activePkg)?.name ?: "Game Session"
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.notify(NOTIF_ID, buildOverlayNotification(gameName))
+        }
+    }
+
+    private fun buildOverlayNotification(gameName: String): Notification {
+        val open = PendingIntent.getActivity(
+            this, 10, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        val showIntent = PendingIntent.getService(
+            this,
+            12,
+            Intent(this, FloatingOverlayService::class.java).apply {
+                action = ACTION_SHOW
+                putExtra(EXTRA_GAME_PKG, activePkg)
+                putExtra(EXTRA_PREVIEW, activePreview)
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val hideEdgeIntent = PendingIntent.getService(
+            this,
+            13,
+            Intent(this, FloatingOverlayService::class.java).setAction(ACTION_HIDE_EDGE),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val closeStandbyIntent = PendingIntent.getService(
+            this,
+            14,
+            Intent(this, FloatingOverlayService::class.java).setAction(ACTION_CLOSE_STANDBY),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stopIntent = PendingIntent.getService(
+            this,
+            11,
+            Intent(this, FloatingOverlayService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val contentText = when {
+            isClosedStandby -> "Panel closed for $gameName · Tap Show Panel to reopen"
+            currentMode == FloatingMode.EDGE_HIDDEN -> "Hidden on screen edge · Tap tab or Show Panel"
+            else -> "Active for $gameName (${currentMode.label}) · Hide or Close anytime"
+        }
+
+        val builder = Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("DXCBOOSTER Floating Panel")
+            .setContentText(contentText)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+
+        when {
+            isClosedStandby -> {
+                builder.addAction(Notification.Action.Builder(null, "Show Panel", showIntent).build())
+                builder.addAction(Notification.Action.Builder(null, "End", stopIntent).build())
+            }
+            currentMode == FloatingMode.EDGE_HIDDEN -> {
+                builder.addAction(Notification.Action.Builder(null, "Show Panel", showIntent).build())
+                builder.addAction(Notification.Action.Builder(null, "Close", closeStandbyIntent).build())
+            }
+            else -> {
+                builder.addAction(Notification.Action.Builder(null, "Hide", hideEdgeIntent).build())
+                builder.addAction(Notification.Action.Builder(null, "Close", closeStandbyIntent).build())
+            }
+        }
+        return builder.build()
+    }
+
     private fun attachOrRebuildOverlay(game: SmartGameEntry?) {
         detachOverlay()
         val windowManager = getSystemService(WindowManager::class.java) ?: return
         wm = windowManager
 
         val cfg = game?.floating ?: FloatingGameConfig(enabled = true, mode = currentMode)
+        val isEdge = currentMode == FloatingMode.EDGE_HIDDEN
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -169,9 +268,15 @@ class FloatingOverlayService : Service() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = cfg.lastX.coerceAtLeast(0)
-            y = cfg.lastY.coerceAtLeast(0)
+            if (isEdge) {
+                gravity = Gravity.TOP or if (cfg.edgeRight) Gravity.END else Gravity.START
+                x = 0
+                y = cfg.edgeY.coerceAtLeast(dp(48))
+            } else {
+                gravity = Gravity.TOP or Gravity.START
+                x = cfg.lastX.coerceAtLeast(0)
+                y = cfg.lastY.coerceAtLeast(0)
+            }
         }
         layoutParams = params
 
@@ -179,18 +284,73 @@ class FloatingOverlayService : Service() {
             FloatingMode.MINI -> buildMiniBubble(cfg)
             FloatingMode.COMPACT -> buildCompactBar(game, cfg)
             FloatingMode.FULL -> buildFullPanel(game, cfg)
+            FloatingMode.EDGE_HIDDEN -> buildEdgeTab(cfg)
         }
-        built.alpha = cfg.alpha.coerceIn(0.35f, 1f)
+        built.alpha = if (isEdge) cfg.alpha.coerceIn(0.45f, 0.85f) else cfg.alpha.coerceIn(0.35f, 1f)
         rootView = built
 
         runCatching {
             windowManager.addView(built, params)
+            refreshNotification()
             core.logger.log(Tag.FLOAT, Status.OK, "Floating overlay active (${currentMode.label}) for ${game?.name ?: activePkg}")
         }.onFailure { e ->
             core.logger.log(Tag.FLOAT, Status.ERR, "Failed to attach overlay: ${e.message}")
             rootView = null
             stopSelf()
         }
+    }
+
+    /** Sleek translucent pull-tab docked flush on the left or right screen edge; 1 tap restores panel. */
+    private fun buildEdgeTab(cfg: FloatingGameConfig): View {
+        val rightEdge = cfg.edgeRight
+        val tabW = dp(26)
+        val tabH = dp(68)
+        val outerR = dp(14).toFloat()
+        val radii = if (rightEdge) {
+            floatArrayOf(outerR, outerR, 0f, 0f, 0f, 0f, outerR, outerR)
+        } else {
+            floatArrayOf(0f, 0f, outerR, outerR, outerR, outerR, 0f, 0f)
+        }
+        val bg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadii = radii
+            setColor(Color.parseColor("#B8070B12"))
+            setStroke(dp(1), Color.parseColor("#00E5FF"))
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = bg
+            layoutParams = LinearLayout.LayoutParams(tabW, tabH)
+            minimumWidth = tabW
+            minimumHeight = tabH
+            contentDescription = "Show DXCBOOSTER Floating Panel"
+        }
+
+        // Neon lime vertical grip bar
+        container.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(3), dp(18)).apply { bottomMargin = dp(3) }
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(2).toFloat()
+                setColor(Color.parseColor("#39FF14"))
+            }
+        })
+
+        // Crisp chevron pointing inward
+        container.addView(TextView(this).apply {
+            text = if (rightEdge) "❮" else "❯"
+            setTextColor(Color.parseColor("#00E5FF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        })
+
+        attachEdgeTabDragAndTap(container, rightEdge, cfg.positionLocked) {
+            restoreFromEdge()
+        }
+        return container
     }
 
     private fun buildMiniBubble(cfg: FloatingGameConfig): View {
@@ -205,9 +365,12 @@ class FloatingOverlayService : Service() {
             layoutParams = LinearLayout.LayoutParams(sizePx, sizePx)
             minWidth = sizePx
             minHeight = sizePx
-            attachDragAndTap(this, cfg.positionLocked) {
-                switchMode(FloatingMode.FULL)
-            }
+            attachDragAndTap(
+                view = this,
+                locked = cfg.positionLocked,
+                onTap = { switchMode(FloatingMode.FULL) },
+                onLongPress = { hideToEdge(showHint = true) }
+            )
         }
     }
 
@@ -236,8 +399,8 @@ class FloatingOverlayService : Service() {
             }
         })
         container.addView(pillButton("FULL", "#FFD600") { switchMode(FloatingMode.FULL) })
-        container.addView(pillButton("MIN", "#00E5FF") { switchMode(FloatingMode.MINI) })
-        container.addView(pillButton("✕", "#FF3B30") { stopSelf() })
+        container.addView(pillButton("HIDE", "#00E5FF") { hideToEdge(showHint = true) })
+        container.addView(pillButton("✕", "#FF3B30") { closeToStandby(showHint = true) })
 
         attachDragAndTap(container, cfg.positionLocked, onTap = null)
         return container
@@ -245,7 +408,7 @@ class FloatingOverlayService : Service() {
 
     private fun buildFullPanel(game: SmartGameEntry?, cfg: FloatingGameConfig): View {
         hudValueViews.clear()
-        val widthPx = dp((296f * cfg.scale).toInt().coerceIn(245, 360))
+        val widthPx = dp((306f * cfg.scale).toInt().coerceIn(255, 368))
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(12))
@@ -284,9 +447,10 @@ class FloatingOverlayService : Service() {
             core.gameLibrary.updateFloatingConfig(activePkg) { it.copy(positionLocked = !it.positionLocked) }
             attachOrRebuildOverlay(core.gameLibrary.find(activePkg))
         })
-        header.addView(pillButton("CMP", "#00E5FF") { switchMode(FloatingMode.COMPACT) })
+        header.addView(pillButton("CMP", "#FFD600") { switchMode(FloatingMode.COMPACT) })
         header.addView(pillButton("MIN", "#39FF14") { switchMode(FloatingMode.MINI) })
-        header.addView(pillButton("✕", "#FF3B30") { stopSelf() })
+        header.addView(pillButton("HIDE", "#00E5FF") { hideToEdge(showHint = true) })
+        header.addView(pillButton("✕", "#FF3B30") { closeToStandby(showHint = true) })
         attachDragAndTap(header, cfg.positionLocked, onTap = null)
         outer.addView(header)
 
@@ -509,17 +673,56 @@ class FloatingOverlayService : Service() {
     }
 
     private fun switchMode(next: FloatingMode) {
+        isClosedStandby = false
+        if (next == FloatingMode.FULL || next == FloatingMode.COMPACT) {
+            lastExpandedMode = next
+        }
         currentMode = next
-        if (activePkg.isNotBlank()) {
+        if (activePkg.isNotBlank() && next != FloatingMode.EDGE_HIDDEN) {
             core.gameLibrary.updateFloatingConfig(activePkg) { it.copy(mode = next) }
         }
         val game = core.gameLibrary.find(activePkg)
         attachOrRebuildOverlay(game)
+        if (tickerJob?.isActive != true) startTelemetryTicker()
         scheduleAutoCloseIfNeeded(game?.floating)
+    }
+
+    private fun hideToEdge(showHint: Boolean) {
+        isClosedStandby = false
+        if (currentMode == FloatingMode.FULL || currentMode == FloatingMode.COMPACT) {
+            lastExpandedMode = currentMode
+        }
+        currentMode = FloatingMode.EDGE_HIDDEN
+        val game = core.gameLibrary.find(activePkg)
+        attachOrRebuildOverlay(game)
+        tickerJob?.cancel()
+        autoCloseJob?.cancel()
+        if (showHint) {
+            toast("Hidden to screen edge · Tap the glowing side tab to reopen")
+        }
+    }
+
+    private fun restoreFromEdge() {
+        val target = if (lastExpandedMode == FloatingMode.EDGE_HIDDEN) FloatingMode.FULL else lastExpandedMode
+        switchMode(target)
+    }
+
+    private fun closeToStandby(showHint: Boolean) {
+        if (currentMode == FloatingMode.FULL || currentMode == FloatingMode.COMPACT) {
+            lastExpandedMode = currentMode
+        }
+        isClosedStandby = true
+        detachOverlay()
+        refreshNotification()
+        core.logger.log(Tag.FLOAT, Status.OK, "Floating panel closed to standby (reopen via Notification 'Show Panel')")
+        if (showHint) {
+            toast("Panel closed · Tap 'Show Panel' in notification to reopen anytime")
+        }
     }
 
     private fun startTelemetryTicker() {
         tickerJob?.cancel()
+        if (isClosedStandby || currentMode == FloatingMode.EDGE_HIDDEN) return
         tickerJob = scope.launch {
             while (isActive) {
                 val stats = withContext(Dispatchers.IO) { readStats(this@FloatingOverlayService) }
@@ -571,11 +774,11 @@ class FloatingOverlayService : Service() {
 
     private fun scheduleAutoCloseIfNeeded(cfg: FloatingGameConfig?) {
         autoCloseJob?.cancel()
-        if (cfg == null || !cfg.autoClose5s || currentMode == FloatingMode.MINI) return
+        if (cfg == null || !cfg.autoClose5s || currentMode == FloatingMode.MINI || currentMode == FloatingMode.EDGE_HIDDEN || isClosedStandby) return
         autoCloseJob = scope.launch {
             delay(5_200L)
-            if (isActive && currentMode != FloatingMode.MINI) {
-                switchMode(FloatingMode.MINI)
+            if (isActive && !isClosedStandby && (currentMode == FloatingMode.FULL || currentMode == FloatingMode.COMPACT)) {
+                hideToEdge(showHint = false)
             }
         }
     }
@@ -620,11 +823,17 @@ class FloatingOverlayService : Service() {
         }
     }
 
-    private fun attachDragAndTap(view: View, locked: Boolean, onTap: (() -> Unit)?) {
+    private fun attachDragAndTap(
+        view: View,
+        locked: Boolean,
+        onTap: (() -> Unit)?,
+        onLongPress: (() -> Unit)? = null
+    ) {
         var initX = 0
         var initY = 0
         var downRawX = 0f
         var downRawY = 0f
+        var downTime = 0L
         var moved = false
         view.setOnTouchListener { _, event ->
             val lp = layoutParams ?: return@setOnTouchListener false
@@ -634,6 +843,7 @@ class FloatingOverlayService : Service() {
                     initY = lp.y
                     downRawX = event.rawX
                     downRawY = event.rawY
+                    downTime = System.currentTimeMillis()
                     moved = false
                     true
                 }
@@ -654,7 +864,66 @@ class FloatingOverlayService : Service() {
                             it.copy(lastX = lp.x, lastY = lp.y)
                         }
                     } else if (!moved) {
-                        onTap?.invoke()
+                        val heldMs = System.currentTimeMillis() - downTime
+                        if (onLongPress != null && heldMs >= 450L) {
+                            onLongPress()
+                        } else {
+                            onTap?.invoke()
+                        }
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    /** Edge Tab drag: moves smoothly vertically along screen edge, or flips side if dragged past screen midpoint. */
+    private fun attachEdgeTabDragAndTap(
+        view: View,
+        currentlyRightEdge: Boolean,
+        locked: Boolean,
+        onTap: () -> Unit
+    ) {
+        var initY = 0
+        var downRawX = 0f
+        var downRawY = 0f
+        var moved = false
+        view.setOnTouchListener { _, event ->
+            val lp = layoutParams ?: return@setOnTouchListener false
+            val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+            val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    initY = lp.y
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!locked) {
+                        val dx = (event.rawX - downRawX).toInt()
+                        val dy = (event.rawY - downRawY).toInt()
+                        if (abs(dx) > 8 || abs(dy) > 8) moved = true
+                        lp.y = (initY + dy).coerceIn(dp(36), (screenH - dp(100)).coerceAtLeast(dp(48)))
+                        runCatching { rootView?.let { wm?.updateViewLayout(it, lp) } }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (moved) {
+                        val nextRight = event.rawX >= screenW / 2f
+                        if (activePkg.isNotBlank()) {
+                            core.gameLibrary.updateFloatingConfig(activePkg) {
+                                it.copy(edgeRight = nextRight, edgeY = lp.y)
+                            }
+                        }
+                        if (nextRight != currentlyRightEdge) {
+                            attachOrRebuildOverlay(core.gameLibrary.find(activePkg))
+                        }
+                    } else {
+                        onTap()
                     }
                     true
                 }
@@ -736,6 +1005,9 @@ class FloatingOverlayService : Service() {
         private const val CHANNEL_ID = "dxc_floating"
         private const val NOTIF_ID = 2
         const val ACTION_START = "dxc.floating.START"
+        const val ACTION_SHOW = "dxc.floating.SHOW"
+        const val ACTION_HIDE_EDGE = "dxc.floating.HIDE_EDGE"
+        const val ACTION_CLOSE_STANDBY = "dxc.floating.CLOSE_STANDBY"
         const val ACTION_STOP = "dxc.floating.STOP"
         const val EXTRA_GAME_PKG = "extra_game_pkg"
         const val EXTRA_PREVIEW = "extra_preview"
@@ -751,6 +1023,26 @@ class FloatingOverlayService : Service() {
                 ContextCompat.startForegroundService(context, intent)
                 true
             }.getOrDefault(false)
+        }
+
+        fun showForGame(context: Context, pkg: String, preview: Boolean = false): Boolean {
+            if (!Settings.canDrawOverlays(context)) return false
+            val intent = Intent(context, FloatingOverlayService::class.java).apply {
+                action = ACTION_SHOW
+                putExtra(EXTRA_GAME_PKG, pkg)
+                putExtra(EXTRA_PREVIEW, preview)
+            }
+            return runCatching {
+                ContextCompat.startForegroundService(context, intent)
+                true
+            }.getOrDefault(false)
+        }
+
+        fun hideToEdge(context: Context) {
+            runCatching {
+                val intent = Intent(context, FloatingOverlayService::class.java).setAction(ACTION_HIDE_EDGE)
+                context.startService(intent)
+            }
         }
 
         fun stop(context: Context) {

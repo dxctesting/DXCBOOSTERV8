@@ -100,11 +100,14 @@ class GameGuardService : Service() {
                 }
             }
 
-            val label = activeGamePkg?.let { core.gameLibrary.find(it)?.name ?: it }
+            val activeEntry = activeGamePkg?.let { core.gameLibrary.find(it) }
+            val label = activeEntry?.name ?: activeGamePkg
+            val showFloatingActionPkg = activeEntry?.takeIf { it.floating.enabled }?.pkg
             val text = "${if (label != null) "Playing $label" else "Watching"} · ${stats.tempC}°C · ${stats.freePercent}% RAM free"
-            if (text != last) {
-                manager.notify(1, notification(text))
-                last = text
+            val notifKey = "$text|${showFloatingActionPkg.orEmpty()}"
+            if (notifKey != last) {
+                manager.notify(1, notification(text, showFloatingActionPkg))
+                last = notifKey
             }
             delay(3000)
         }
@@ -116,18 +119,30 @@ class GameGuardService : Service() {
         stopSelf()
     }
 
-    private fun notification(text: String): Notification {
+    private fun notification(text: String, showFloatingForPkg: String? = null): Notification {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
-        return Notification.Builder(this, CHANNEL)
+        val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(getString(R.string.notification_title_guard))
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .build()
+        if (!showFloatingForPkg.isNullOrBlank()) {
+            val showIntent = PendingIntent.getService(
+                this,
+                21,
+                Intent(this, FloatingOverlayService::class.java).apply {
+                    action = FloatingOverlayService.ACTION_SHOW
+                    putExtra(FloatingOverlayService.EXTRA_GAME_PKG, showFloatingForPkg)
+                },
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            builder.addAction(Notification.Action.Builder(null, "Show Panel", showIntent).build())
+        }
+        return builder.build()
     }
 
     override fun onDestroy() {

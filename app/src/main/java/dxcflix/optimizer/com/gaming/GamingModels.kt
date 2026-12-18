@@ -6,7 +6,8 @@ import dxcflix.optimizer.com.core.Tier
 enum class FloatingMode(val label: String) {
     MINI("Mini"),
     COMPACT("Compact"),
-    FULL("Full")
+    FULL("Full"),
+    EDGE_HIDDEN("Edge Tab")
 }
 
 enum class GameSort(val label: String) {
@@ -54,7 +55,9 @@ data class FloatingGameConfig(
     val positionLocked: Boolean = false,
     val autoClose5s: Boolean = false,
     val lastX: Int = 24,
-    val lastY: Int = 180
+    val lastY: Int = 180,
+    val edgeRight: Boolean = true,
+    val edgeY: Int = 260
 )
 
 data class GamingFocusConfig(

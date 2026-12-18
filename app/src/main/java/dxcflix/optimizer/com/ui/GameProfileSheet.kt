@@ -200,7 +200,7 @@ fun GameProfileSheet(
                         FloatingMode.COMPACT to "COMPACT",
                         FloatingMode.FULL to "FULL"
                     ),
-                    selected = floatMode,
+                    selected = if (floatMode == FloatingMode.EDGE_HIDDEN) FloatingMode.FULL else floatMode,
                     enabled = true,
                     accent = NeonPurple,
                     onSelect = { floatMode = it }
@@ -224,7 +224,7 @@ fun GameProfileSheet(
                     floatLocked = it
                 }
                 Spacer(Modifier.height(4.dp))
-                ToggleHeader("Auto-Collapse (~5s)", "Collapse FULL/COMPACT to MINI after 5s idle", floatAutoClose, true, NeonCyan) {
+                ToggleHeader("Auto-Hide (~5s)", "Dock FULL/COMPACT to Screen Edge Tab after 5s idle", floatAutoClose, true, NeonCyan) {
                     floatAutoClose = it
                 }
                 Spacer(Modifier.height(6.dp))

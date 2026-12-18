@@ -324,6 +324,8 @@ class GameLibraryManager(
                                 .put("autoClose5s", f.autoClose5s)
                                 .put("lastX", f.lastX)
                                 .put("lastY", f.lastY)
+                                .put("edgeRight", f.edgeRight)
+                                .put("edgeY", f.edgeY)
                         )
                         .put("hudLayoutId", g.hudLayoutId)
                         .put(
@@ -359,7 +361,9 @@ class GameLibraryManager(
                         positionLocked = foObj?.optBoolean("positionLocked", false) ?: false,
                         autoClose5s = foObj?.optBoolean("autoClose5s", false) ?: false,
                         lastX = foObj?.optInt("lastX", 24) ?: 24,
-                        lastY = foObj?.optInt("lastY", 180) ?: 180
+                        lastY = foObj?.optInt("lastY", 180) ?: 180,
+                        edgeRight = foObj?.optBoolean("edgeRight", true) ?: true,
+                        edgeY = foObj?.optInt("edgeY", 260) ?: 260
                     )
                     val focusObj = o.optJSONObject("focus")
                     val focus = GamingFocusConfig(

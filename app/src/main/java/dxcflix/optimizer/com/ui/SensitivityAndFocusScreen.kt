@@ -298,11 +298,22 @@ fun FloatingAndFocusHubScreen(
             )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassButton("Start Session Guard", Modifier.weight(1f), Neon) {
+                GlassButton("Start Guard", Modifier.weight(1f), Neon) {
                     GameGuardService.start(context)
                     Toast.makeText(context, "Game Session Guard running", Toast.LENGTH_SHORT).show()
                 }
-                GlassButton("Hide Overlay", Modifier.weight(1f), Danger) {
+                GlassButton("Show Panel", Modifier.weight(1f), NeonCyan) {
+                    val targetPkg = activeSession?.pkg ?: games.firstOrNull { it.floating.enabled }?.pkg ?: games.firstOrNull()?.pkg.orEmpty()
+                    if (!core.permissions.canDrawOverlays()) {
+                        core.permissions.openOverlaySettings(context)
+                        Toast.makeText(context, "Grant Overlay permission first.", Toast.LENGTH_SHORT).show()
+                    } else if (targetPkg.isNotBlank()) {
+                        FloatingOverlayService.showForGame(context, targetPkg, preview = activeSession == null)
+                    } else {
+                        Toast.makeText(context, "Add a game first in Gaming Library.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                GlassButton("End", Modifier.weight(0.75f), Danger) {
                     FloatingOverlayService.stop(context)
                 }
             }
