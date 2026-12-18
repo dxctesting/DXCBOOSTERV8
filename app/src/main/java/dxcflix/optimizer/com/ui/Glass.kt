@@ -20,18 +20,25 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -52,29 +59,37 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.graphics.RenderEffect as AndroidRenderEffect
 
-val Neon = Color(0xFF39FF14)
-val Mint = Color(0xFF00E676)
-val Danger = Color(0xFFFF3B30)
-val Amber = Color(0xFFFFB020)
-val Dim = Color(0xFF9AA39A)
-
 val LocalBackdrop = compositionLocalOf<GraphicsLayer?> { null }
 
-/** Animated neon light field on pure black. Recorded into a layer that the glass samples. */
+/**
+ * Restrained multi-neon ambient light field on pure AMOLED black.
+ * Adapts smoothly to the active section accent without heavy overdraw.
+ */
 @Composable
-fun Backdrop(layer: GraphicsLayer) {
+fun Backdrop(
+    layer: GraphicsLayer,
+    primaryAccent: Color = Neon,
+    secondaryAccent: Color = NeonCyan,
+    tertiaryAccent: Color = NeonPurple
+) {
+    val c1 by animateColorAsState(primaryAccent, tween(320), label = "c1")
+    val c2 by animateColorAsState(secondaryAccent, tween(320), label = "c2")
+    val c3 by animateColorAsState(tertiaryAccent, tween(320), label = "c3")
+
     val t by rememberInfiniteTransition(label = "bg").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(14_000, easing = LinearEasing), RepeatMode.Reverse), label = "t"
+        0f, 1f, infiniteRepeatable(tween(18_000, easing = LinearEasing), RepeatMode.Reverse), label = "t"
     )
     Canvas(
         Modifier
@@ -84,15 +99,15 @@ fun Backdrop(layer: GraphicsLayer) {
                 drawLayer(layer)
             }
     ) {
-        drawRect(Color.Black)
+        drawRect(AmoledBlack)
         fun blob(color: Color, x: Float, y: Float, r: Float) {
             val c = Offset(size.width * x, size.height * y)
             val radius = size.width * r
             drawCircle(Brush.radialGradient(listOf(color, Color.Transparent), c, radius), radius, c)
         }
-        blob(Neon.copy(alpha = 0.34f), 0.05f + 0.35f * t, 0.12f + 0.08f * t, 0.62f)
-        blob(Mint.copy(alpha = 0.24f), 1.0f - 0.3f * t, 0.48f - 0.1f * t, 0.70f)
-        blob(Color(0xFF007AFF).copy(alpha = 0.18f), 0.2f + 0.4f * t, 0.92f - 0.12f * t, 0.75f)
+        blob(c1.copy(alpha = 0.24f), 0.08f + 0.28f * t, 0.10f + 0.06f * t, 0.58f)
+        blob(c2.copy(alpha = 0.18f), 0.94f - 0.24f * t, 0.48f - 0.08f * t, 0.64f)
+        blob(c3.copy(alpha = 0.16f), 0.22f + 0.34f * t, 0.90f - 0.10f * t, 0.68f)
     }
 }
 
@@ -114,13 +129,13 @@ half4 main(float2 c) {
     float t = 1.0 - clamp(inside / depth, 0.0, 1.0);
     float2 o = -normalize(p / h + 0.0001) * t * t * depth;
     half4 col = content.eval(c + o);
-    col.r = content.eval(c + o * 1.12).r;
-    col.b = content.eval(c + o * 0.88).b;
+    col.r = content.eval(c + o * 1.10).r;
+    col.b = content.eval(c + o * 0.90).b;
     return col;
 }
 """
 
-/** Android 13+: AGSL lens refraction on top of the blur. */
+/** Android 13+: subtle AGSL edge refraction layered on top of backdrop blur. */
 @RequiresApi(33)
 private class Lens {
     private val shader = RuntimeShader(LENS)
@@ -137,51 +152,58 @@ private class Lens {
 }
 
 /**
- * Liquid glass surface: real backdrop blur (12+), edge refraction (13+),
- * and a translucent fallback on older versions.
+ * Liquid Glass surface inspired by iOS 26/27:
+ * Real backdrop blur (Android 12+), subtle edge refraction (Android 13+),
+ * and lightweight translucent AMOLED fallback (Android 8-11 or when blurEnabled=false).
  */
 @Composable
-fun Modifier.liquidGlass(corner: Dp = 24.dp, tint: Color = Color.White): Modifier {
+fun Modifier.liquidGlass(
+    corner: Dp = 22.dp,
+    tint: Color = Color.White,
+    blurEnabled: Boolean = true
+): Modifier {
     val backdrop = LocalBackdrop.current
     val shape = RoundedCornerShape(corner)
     val layer = rememberGraphicsLayer()
     val density = LocalDensity.current
     var position by remember { mutableStateOf(Offset.Zero) }
-    val lens = remember {
-        if (Build.VERSION.SDK_INT >= 33) runCatching { Lens() }.getOrNull() else null
+    val lens = remember(blurEnabled) {
+        if (blurEnabled && Build.VERSION.SDK_INT >= 33) runCatching { Lens() }.getOrNull() else null
     }
 
     return this
         .onGloballyPositioned { position = it.positionInRoot() }
         .clip(shape)
         .drawBehind {
-            if (backdrop != null && Build.VERSION.SDK_INT >= 31 && size.minDimension >= 1f) {
-                val blur = with(density) { 26.dp.toPx() }
+            if (blurEnabled && backdrop != null && Build.VERSION.SDK_INT >= 31 && size.minDimension >= 1f) {
+                val blur = with(density) { 20.dp.toPx() }
                 val effect = if (Build.VERSION.SDK_INT >= 33 && lens != null) {
                     lens.effect(
                         size.width, size.height, with(density) { corner.toPx() },
-                        with(density) { 18.dp.toPx() }, blur
+                        with(density) { 14.dp.toPx() }, blur
                     )
                 } else {
                     AndroidRenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP)
                 }
                 layer.renderEffect = effect.asComposeRenderEffect()
                 layer.record(IntSize(size.width.toInt(), size.height.toInt())) {
-                    drawRect(Color.Black)
+                    drawRect(AmoledBlack)
                     translate(-position.x, -position.y) { drawLayer(backdrop) }
                 }
                 drawLayer(layer)
             } else {
-                drawRect(Color(0xFF0D120D).copy(alpha = 0.82f))
+                drawRect(GlassDarkSurface.copy(alpha = 0.84f))
             }
-            drawRect(Brush.verticalGradient(listOf(tint.copy(alpha = 0.11f), tint.copy(alpha = 0.03f))))
+            drawRect(Brush.verticalGradient(listOf(tint.copy(alpha = 0.12f), tint.copy(alpha = 0.03f))))
         }
         .border(
             1.dp,
             Brush.linearGradient(
                 listOf(
-                    Color.White.copy(alpha = 0.45f), tint.copy(alpha = 0.08f),
-                    Color.White.copy(alpha = 0.04f), tint.copy(alpha = 0.30f)
+                    Color.White.copy(alpha = 0.36f),
+                    tint.copy(alpha = 0.24f),
+                    Color.White.copy(alpha = 0.05f),
+                    tint.copy(alpha = 0.34f)
                 )
             ),
             shape
@@ -192,10 +214,14 @@ fun Modifier.liquidGlass(corner: Dp = 24.dp, tint: Color = Color.White): Modifie
 fun GlassCard(
     modifier: Modifier = Modifier,
     tint: Color = Color.White,
+    blurEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
-        modifier.fillMaxWidth().liquidGlass(tint = tint).padding(16.dp),
+        modifier
+            .fillMaxWidth()
+            .liquidGlass(corner = 22.dp, tint = tint, blurEnabled = blurEnabled)
+            .padding(16.dp),
         content = content
     )
 }
@@ -206,49 +232,160 @@ fun GlassButton(
     modifier: Modifier = Modifier,
     tint: Color = Color.White,
     enabled: Boolean = true,
+    icon: ImageVector? = null,
     onClick: () -> Unit
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.95f else 1f, spring(dampingRatio = 0.45f), label = "press")
+    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, spring(dampingRatio = 0.55f), label = "press")
+    val fg = if (!enabled) Dim else if (tint == Color.White) Color.White else tint
     Box(
         modifier
+            .heightIn(min = 48.dp)
             .scale(scale)
             .liquidGlass(16.dp, tint)
-            .clickable(source, null, enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .clickable(
+                interactionSource = source,
+                indication = ripple(color = tint.copy(alpha = 0.35f)),
+                enabled = enabled,
+                onClick = onClick
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text,
-            color = if (!enabled) Dim else if (tint == Color.White) Color.White else tint,
-            fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(7.dp))
+            }
+            Text(
+                text = text,
+                color = fg,
+                fontFamily = PlusJakartaFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
 @Composable
-fun NeonSwitch(checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    val track by animateColorAsState(if (checked) Neon else Color.White.copy(alpha = 0.16f), label = "track")
+fun NeonSwitch(
+    checked: Boolean,
+    enabled: Boolean,
+    accent: Color = Neon,
+    onChange: (Boolean) -> Unit
+) {
+    val track by animateColorAsState(if (checked) accent else Color.White.copy(alpha = 0.16f), label = "track")
     val x by animateDpAsState(if (checked) 23.dp else 3.dp, spring(dampingRatio = 0.6f), label = "thumb")
     Box(
-        Modifier
-            .size(52.dp, 32.dp)
-            .clip(CircleShape)
-            .background(track)
-            .clickable(enabled = enabled) { onChange(!checked) }
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clickable(enabled = enabled) { onChange(!checked) },
+        contentAlignment = Alignment.Center
     ) {
-        Box(Modifier.offset(x = x, y = 3.dp).size(26.dp).clip(CircleShape).background(Color.White))
+        Box(
+            Modifier
+                .size(52.dp, 32.dp)
+                .clip(CircleShape)
+                .background(track)
+        ) {
+            Box(
+                Modifier
+                    .offset(x = x, y = 3.dp)
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+            )
+        }
     }
 }
 
 @Composable
-fun ToggleHeader(title: String, subtitle: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+fun ToggleHeader(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean,
+    accent: Color = Neon,
+    onChange: (Boolean) -> Unit
+) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, color = if (checked) Neon else Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            Text(subtitle, color = Dim, fontSize = 12.sp)
+            Text(
+                title,
+                color = if (checked) accent else Color.White,
+                fontFamily = SpaceGroteskFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp
+            )
+            Text(subtitle, color = Dim, fontFamily = PlusJakartaFamily, fontSize = 12.sp)
         }
-        NeonSwitch(checked, enabled, onChange)
+        NeonSwitch(checked = checked, enabled = enabled, accent = accent, onChange = onChange)
+    }
+}
+
+@Composable
+fun AccentBadge(text: String, color: Color, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        color = color,
+        fontFamily = PlusJakartaFamily,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(color.copy(alpha = 0.15f))
+            .border(1.dp, color.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 9.dp, vertical = 4.dp)
+    )
+}
+
+@Composable
+fun <T> Segments(
+    options: List<Pair<T, String>>,
+    selected: T,
+    enabled: Boolean,
+    accent: Color = Neon,
+    onSelect: (T) -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.Black.copy(alpha = 0.55f))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+            .padding(4.dp)
+    ) {
+        options.forEach { (value, label) ->
+            Box(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 40.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(if (value == selected) accent else Color.Transparent)
+                    .clickable(enabled = enabled) { onSelect(value) }
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    label,
+                    color = if (value == selected) Color.Black else Color.White,
+                    fontFamily = PlusJakartaFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }

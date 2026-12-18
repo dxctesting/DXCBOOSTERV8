@@ -7,23 +7,28 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.ui.graphics.Color
 import dxcflix.optimizer.com.App
 import dxcflix.optimizer.com.service.GameGuardService
 
 class MainActivity : ComponentActivity() {
-    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        (application as App).core.permissions.refresh()
+    }
+
+    private fun requestNotificationsIfNeeded() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        val booster = (application as App).booster
+        requestNotificationsIfNeeded()
+        val core = (application as App).core
         setContent {
-            MaterialTheme(darkColorScheme(primary = Neon, background = Color.Black, surface = Color(0xFF0B0F0B))) {
-                Root(booster)
+            DxcTheme {
+                Root(core = core, onRequestNotifications = ::requestNotificationsIfNeeded)
             }
         }
     }
@@ -36,9 +41,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        val booster = (application as App).booster
-        booster.shizuku.refresh()
-        val c = booster.store.config.value
+        val core = (application as App).core
+        core.refreshRuntimeStatus()
+        val c = core.store.config.value
         if (c.autoSession || c.thermal) GameGuardService.start(this)
     }
 }

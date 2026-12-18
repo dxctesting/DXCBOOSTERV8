@@ -1,19 +1,48 @@
-# DXCBOOSTER (`dxcflix.optimizer.com`)
+# DXCBOOSTER — DXCFLIX STUDIO (Phase 1)
 
-Non-root Android gaming booster built with Kotlin, Jetpack Compose, and Shizuku (UserService, uid 2000).
+Non-root Android gaming booster, Shizuku aSHELL console, and Module Manager built with Kotlin, Jetpack Compose, and Shizuku UserService (`uid 2000`). All features are completely free and unlocked.
 
-## Features
+## Phase 1 Architecture
 
-- **Boost Dashboard**: Live RAM, CPU, and battery temperature monitor (`SpecStrip`), one-tap **Boost All**, **Touch Speed** (Standard / High / Ultra), **RAM Optimizer** (App Whitelist, Deep force-stop / Gentle kill, optional preinstalled apps), **Performance Engine** (Balanced / High / Performance profiles), **Network Ping Stabilizer**, **Gaming Focus Tweaks**, **Quick Launch** dock (Free Fire, FF MAX, custom app), and **Reset to Default**.
-- **Tools**: **Auto Game Session** (foreground `GameGuardService` + target games picker), **Render Resolution** scaling & **FPS Cap** (Android 13+), **AOT Compile Games**, **DNS** selector & live **Ping Test**, **Thermal Override** (with 43°C battery safety cutoff), and **Re-apply active boosts**.
-- **Logs & Reporting**: Real-time color-coded shell log viewer with tag/error filters, clipboard copy, and **Report Log** (Email, Share, Copy, Save to Downloads).
-- **Liquid Glass UI**: Real backdrop blur on Android 12+, AGSL edge refraction on Android 13+, and translucent glass fallback on Android 8–11.
+- **Core Application Engine (`CoreEngine`)**: Clean separation across UI, business logic, system services, and local storage.
+- **Shizuku Integration (`ShizukuManager` + `ShellService`)**: Install/status detection, permission request flow, cancellable UserService execution (`IShellService.aidl`), honest Shell `UID 2000` vs Root `UID 0` reporting, and bilingual (English / Sinhala) Beginner Setup Guide.
+- **aSHELL Terminal (`ShellEngine` + `ShellScriptValidator`)**: Command input, Execute, real remote process Stop/Cancel, live monospace output, history, saved snippets, copy/clear, plus two separate Liquid Glass import buttons:
+  - **ADD SH FILE**: Android SAF `.sh` picker, file name/size, full script preview, static syntax & root-command validation (without execution), organized local library, and explicit confirmation before running.
+  - **IMPORT MODULE**: Safe `.zip` inspection preventing Zip Slip path traversal and blocking `.dex`/`.jar`/`.so` binaries, `dxc-module.json` and `module.prop` parsing, compatibility report, action/script preview, and zero silent auto-execution.
+- **Shizuku Next-Style Module Manager (`ModuleManager`)**: Installed modules list, Module Details, Enable/Disable, Start/Stop, Uninstall, live declared action switches wired directly to confirmed commands, persistent module settings, per-module logs, action history, and sandboxed local WebUI support for compatible modules.
+- **Performance Engine (`Booster` + `Engine` + `RamCleaner`)**: Preserves Balanced / High / Performance profiles, Deep Force Stop (with protected-app exclusions & confirmation warning), Touch Speed, Network Stabilizer, Gaming Focus Tweaks, Quick Launch, Auto Game Session, and adds dynamic refresh-rate targets and per-game performance profiles.
+- **Device Capability Engine (`DeviceCapabilityEngine`)**: Dynamically probes Manufacturer/Model, Android OS/API, CPU/SoC/clocks, GPU (EGL), RAM, storage, display resolution & supported refresh rates, battery & thermal status, Shizuku status, and a Supported vs Unsupported Feature matrix.
+- **Permission Manager (`PermissionManager`)**: Live status and guided flows for Shizuku, Notifications (API 33+), Battery Optimization, and zero-permission Android SAF.
 
-## Shizuku Setup on Device
+## Supported DXC Module Manifest (`dxc-module.json`)
 
-1. Install Shizuku and start it via Wireless Debugging (must be restarted after device reboot).
-2. Open **DXC Booster** and tap the top-right status pill to grant Shizuku permission.
-
-## Protected Apps
-
-DXCBOOSTER, Shizuku, target games, Quick Launch apps, user-whitelisted apps, launcher, keyboard, VPN apps, `com.android.*`, and core Google services are never stopped or restricted.
+```json
+{
+  "id": "dxc.example.helper",
+  "name": "Example Shell Helper",
+  "version": "1.0.0",
+  "author": "DXCFLIX STUDIO",
+  "description": "Applies supported Android shell commands via Shizuku.",
+  "minApi": 26,
+  "privilege": "shell",
+  "permissions": ["shizuku_shell"],
+  "enableCommand": "echo enabled",
+  "disableCommand": "echo disabled",
+  "startCommand": "echo started",
+  "stopCommand": "echo stopped",
+  "webUi": "webroot/index.html",
+  "settings": [
+    { "key": "TARGET_PKG", "label": "Target Package", "defaultValue": "com.dts.freefireth" }
+  ],
+  "actions": [
+    {
+      "id": "fast_anim",
+      "title": "Fast Animations",
+      "description": "Sets animator duration scale to 0.5",
+      "type": "toggle",
+      "commandOn": "settings put global animator_duration_scale 0.5",
+      "commandOff": "settings put global animator_duration_scale 1.0"
+    }
+  ]
+}
+```

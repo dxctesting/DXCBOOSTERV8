@@ -93,17 +93,38 @@ class Booster(
 
     // ---------------- Feature definitions ----------------
 
-    private fun maxRefresh(): Float = runCatching {
+    fun supportedRefreshRates(): List<Float> = runCatching {
         context.getSystemService(DisplayManager::class.java)
-            .getDisplay(Display.DEFAULT_DISPLAY).supportedModes.maxOf { it.refreshRate }
-    }.getOrDefault(60f)
+            .getDisplay(Display.DEFAULT_DISPLAY)
+            .supportedModes
+            .map { (it.refreshRate * 10f).toInt() / 10f }
+            .distinct()
+            .sorted()
+    }.getOrDefault(listOf(60f)).ifEmpty { listOf(60f) }
+
+    private fun maxRefresh(): Float = supportedRefreshRates().maxOrNull() ?: 60f
+
+    private fun selectedRefresh(): Float {
+        val supported = supportedRefreshRates()
+        val chosen = config.targetRefreshHz
+        return if (chosen > 0f && supported.any { kotlin.math.abs(it - chosen) < 1f }) chosen else maxRefresh()
+    }
 
     private fun refreshTweaks(lockMinimum: Boolean): List<Tweak> {
-        val hz = String.format(Locale.US, "%.1f", maxRefresh())
+        val hz = String.format(Locale.US, "%.1f", selectedRefresh())
         return buildList {
             add(Tweak.Value("system", "peak_refresh_rate", hz))
             if (lockMinimum) add(Tweak.Value("system", "min_refresh_rate", hz))
         }
+    }
+
+    fun protectedCount(): Int = keepList().size
+
+    fun performanceStatusSummary(): String {
+        val activeProfiles = config.gameProfiles.values.count { it.enabled }
+        val hz = selectedRefresh().toInt()
+        val state = if (config.perf) "${config.performanceMode.name} ACTIVE" else "${config.performanceMode.name} STANDBY"
+        return "$state · ${hz}Hz target · $activeProfiles custom game profile(s)"
     }
 
     private fun animations(scale: String) = listOf(
@@ -134,8 +155,9 @@ class Booster(
         if (tier != Tier.STANDARD) addAll(refreshTweaks(lockMinimum = tier == Tier.ULTRA))
     }
 
-    private fun games(): List<String> = (config.games + config.customApp)
+    private fun games(): List<String> = (config.games + config.customApp + config.gameProfiles.keys)
         .filter { Packages.valid(it) && packages.installed(it) }
+        .distinct()
 
     private suspend fun perfTweaks(mode: PerformanceMode = config.performanceMode): List<Tweak> = buildList {
         val games = games()
@@ -179,14 +201,20 @@ class Booster(
         }
         val whitelisted = shizuku.exec("cmd deviceidle whitelist").out
         for (pkg in games) {
+            val profile = config.gameProfiles[pkg]?.takeIf { it.enabled }
+            val effectiveMode = profile?.mode ?: mode
+            val effectiveScale = profile?.renderScale ?: config.renderScale
+            val effectiveFps = profile?.fpsCap ?: config.fpsCap
+
             if (Build.VERSION.SDK_INT >= 33 && packages.isGame(pkg)) {
-                // device_config game_overlay is blocked for the shell uid on current Android
-                // ("must add flag to the allowlist"), so use the game manager command instead.
-                var args = "--mode 2"
-                if (config.renderScale < 100) {
-                    args += " --downscale " + String.format(Locale.US, "%.2f", config.renderScale / 100f)
+                // device_config game_overlay is blocked for shell uid on modern Android,
+                // so use the supported Android Game Manager command instead.
+                val gameModeInt = if (effectiveMode == PerformanceMode.BALANCED) 1 else 2
+                var args = "--mode $gameModeInt"
+                if (effectiveScale < 100) {
+                    args += " --downscale " + String.format(Locale.US, "%.2f", effectiveScale / 100f)
                 }
-                if (config.fpsCap > 0) args += " --fps ${config.fpsCap}"
+                if (effectiveFps > 0) args += " --fps $effectiveFps"
                 add(Tweak.Action("mode:$pkg", "cmd game set $args $pkg", "cmd game reset $pkg"))
             }
             if (engine.holds("idle:$pkg") || !whitelisted.contains(",$pkg,")) {
@@ -501,9 +529,11 @@ class Booster(
 
     suspend fun startSession(pkg: String) = task("Game session") {
         if (!ready(Tag.GUARD)) return@task
-        log.log(Tag.GUARD, Status.OK, "Game detected: $pkg")
+        val profile = config.gameProfiles[pkg]?.takeIf { it.enabled }
+        val mode = profile?.mode ?: config.performanceMode
+        log.log(Tag.GUARD, Status.OK, "Game detected: $pkg (profile: ${mode.name})")
         engine.apply("auto:TOUCH", Tag.GUARD, touchTweaks(config.tier))
-        engine.apply("auto:PERF", Tag.GUARD, perfTweaks(config.performanceMode))
+        engine.apply("auto:PERF", Tag.GUARD, perfTweaks(mode))
         engine.apply("auto:NET", Tag.GUARD, netTweaks())
         engine.apply("auto:PRO", Tag.GUARD, proTweaks())
     }

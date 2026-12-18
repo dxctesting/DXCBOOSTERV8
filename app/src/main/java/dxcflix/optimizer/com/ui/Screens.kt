@@ -1,7 +1,5 @@
 package dxcflix.optimizer.com.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Drawable
@@ -11,6 +9,7 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,23 +27,37 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Report
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,10 +66,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,156 +80,326 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dxcflix.optimizer.com.R
 import dxcflix.optimizer.com.core.AppInfo
+import dxcflix.optimizer.com.core.AppLanguage
 import dxcflix.optimizer.com.core.Booster
 import dxcflix.optimizer.com.core.Config
-import dxcflix.optimizer.com.core.Dns
+import dxcflix.optimizer.com.core.CoreEngine
 import dxcflix.optimizer.com.core.PerformanceMode
 import dxcflix.optimizer.com.core.Stats
 import dxcflix.optimizer.com.core.Status
 import dxcflix.optimizer.com.core.Tag
 import dxcflix.optimizer.com.core.Tier
 import dxcflix.optimizer.com.core.readStats
-import dxcflix.optimizer.com.service.GameGuardService
 import dxcflix.optimizer.com.shell.ShizukuState
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.roundToInt
 
-private enum class Page(val label: String) { BOOST("Boost"), TOOLS("Tools"), LOGS("Logs") }
-private enum class Picker { NONE, LAUNCH, WHITELIST, GAMES }
+internal enum class Page(val icon: ImageVector, val accent: Color, val secondary: Color, val tertiary: Color) {
+    BOOST(Icons.Default.Bolt, Neon, NeonCyan, ElectricBlue),
+    SHELL(Icons.Default.Terminal, NeonCyan, ElectricBlue, NeonPurple),
+    MODULES(Icons.Default.Extension, NeonPurple, NeonMagenta, NeonPink),
+    TOOLS(Icons.Default.Build, NeonOrange, NeonYellow, NeonCyan),
+    LOGS(Icons.Default.ReceiptLong, NeonPink, NeonCyan, NeonPurple)
+}
+
+internal enum class Picker { NONE, LAUNCH, WHITELIST, GAMES, PROFILE_GAME }
 
 /** Shell work must finish even if the screen is closed halfway, so it is not tied to the UI. */
-private val work = CoroutineScope(
+internal val work = CoroutineScope(
     SupervisorJob() + Dispatchers.Default +
         CoroutineExceptionHandler { _, e -> Log.e("DXC", "Task failed", e) }
 )
 
 @Composable
-fun Root(booster: Booster) {
-    val config by booster.store.config.collectAsStateWithLifecycle()
-    val state by booster.shizuku.state.collectAsStateWithLifecycle()
+fun Root(core: CoreEngine, onRequestNotifications: () -> Unit) {
+    val booster = core.performanceEngine
+    val config by core.store.config.collectAsStateWithLifecycle()
+    val state by core.shizuku.state.collectAsStateWithLifecycle()
     val busy by booster.busy.collectAsStateWithLifecycle()
+    val launching by booster.launching.collectAsStateWithLifecycle()
+
     var page by rememberSaveable { mutableStateOf(Page.BOOST) }
     var picker by remember { mutableStateOf(Picker.NONE) }
     var showReport by rememberSaveable { mutableStateOf(false) }
-    val launching by booster.launching.collectAsStateWithLifecycle()
-    val backdrop = rememberGraphicsLayer()
+    var showGuide by rememberSaveable { mutableStateOf(false) }
+    var showDeviceModal by rememberSaveable { mutableStateOf(false) }
+    var editingProfilePkg by rememberSaveable { mutableStateOf<String?>(null) }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Backdrop(backdrop)
-        CompositionLocalProvider(LocalBackdrop provides backdrop) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 14.dp)) {
-                TopBar(booster, state)
+    val backdrop = rememberGraphicsLayer()
+    val uiStrings = remember(config.language) { stringsFor(config.language) }
+
+    CompositionLocalProvider(LocalBackdrop provides backdrop, LocalStrings provides uiStrings) {
+        Box(Modifier.fillMaxSize().background(AmoledBlack)) {
+            Backdrop(
+                layer = backdrop,
+                primaryAccent = page.accent,
+                secondaryAccent = page.secondary,
+                tertiaryAccent = page.tertiary
+            )
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp)
+            ) {
+                TopBar(
+                    core = core,
+                    state = state,
+                    language = config.language,
+                    onToggleLanguage = {
+                        val next = if (config.language == AppLanguage.EN) AppLanguage.SI else AppLanguage.EN
+                        core.store.update { it.copy(language = next) }
+                    },
+                    onOpenGuide = { showGuide = true }
+                )
                 Text(
                     busy?.let { "● $it…" } ?: " ",
-                    color = Neon, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
+                    color = page.accent,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
                 )
                 Box(Modifier.weight(1f)) {
                     when (page) {
-                        Page.BOOST -> BoostPage(booster, config, busy == null, { showReport = true }) { picker = it }
-                        Page.TOOLS -> ToolsPage(booster, config, busy == null) { picker = it }
-                        Page.LOGS -> LogsPage(booster)
+                        Page.BOOST -> BoostPage(
+                            core = core,
+                            c = config,
+                            idle = busy == null,
+                            onOpenDeviceModal = { showDeviceModal = true },
+                            onEditProfile = { editingProfilePkg = it },
+                            report = { showReport = true },
+                            pick = { picker = it }
+                        )
+                        Page.SHELL -> ShellPage(
+                            core = core,
+                            onModuleInstalled = { page = Page.MODULES }
+                        )
+                        Page.MODULES -> ModulesPage(core = core)
+                        Page.TOOLS -> ToolsPage(
+                            core = core,
+                            c = config,
+                            idle = busy == null,
+                            onRequestNotifications = onRequestNotifications,
+                            onOpenGuide = { showGuide = true },
+                            pick = { picker = it }
+                        )
+                        Page.LOGS -> LogsPage(
+                            booster = booster,
+                            onReport = { showReport = true }
+                        )
                     }
                 }
-                Row(
-                    Modifier.padding(vertical = 8.dp).fillMaxWidth().liquidGlass(28.dp).padding(6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Page.entries.forEach { p ->
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .clip(CircleShape)
-                                .background(if (p == page) Neon.copy(alpha = 0.2f) else Color.Transparent)
-                                .clickable { page = p }
-                                .padding(vertical = 11.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(p.label, color = if (p == page) Neon else Color.White, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
+                BottomGlassNav(page = page, onSelect = { page = it })
             }
+
             launching?.let { LaunchPopup(booster, it) }
             if (showReport) ReportPopup(booster) { showReport = false }
+            if (showGuide) ShizukuGuideModal(core) { showGuide = false }
+            if (showDeviceModal) DeviceCapabilityModal(core) { showDeviceModal = false }
+        }
+
+        editingProfilePkg?.let { pkg ->
+            GameProfileEditorDialog(
+                pkg = pkg,
+                label = booster.packages.label(pkg),
+                existing = config.gameProfiles[pkg],
+                onSave = { profile ->
+                    core.store.upsertGameProfile(profile)
+                    editingProfilePkg = null
+                    if (config.perf) work.launch { booster.setPerf(true) }
+                },
+                onDelete = if (config.gameProfiles.containsKey(pkg)) ({
+                    core.store.removeGameProfile(pkg)
+                    editingProfilePkg = null
+                    if (config.perf) work.launch { booster.setPerf(true) }
+                }) else null,
+                onDismiss = { editingProfilePkg = null }
+            )
+        }
+
+        when (picker) {
+            Picker.LAUNCH -> AppPicker(booster, "Add App", emptySet(), onDismiss = { picker = Picker.NONE }) { pkg ->
+                picker = Picker.NONE
+                booster.store.update { it.copy(customApp = pkg) }
+                booster.startLaunch(pkg)
+            }
+            Picker.WHITELIST -> AppPicker(booster, "Protected Apps", config.whitelist + config.added, onDismiss = { picker = Picker.NONE }) { pkg ->
+                booster.store.update {
+                    if (pkg in it.whitelist || pkg in it.added) {
+                        it.copy(
+                            whitelist = it.whitelist - pkg,
+                            added = it.added - pkg,
+                            customApp = if (it.customApp == pkg) "" else it.customApp
+                        )
+                    } else it.copy(whitelist = it.whitelist + pkg)
+                }
+                work.launch { booster.protectionChanged(pkg) }
+            }
+            Picker.GAMES -> AppPicker(booster, "Target Games", config.games, onDismiss = { picker = Picker.NONE }) { pkg ->
+                booster.store.update { it.copy(games = it.games.toggle(pkg)) }
+                work.launch { booster.protectionChanged(pkg) }
+            }
+            Picker.PROFILE_GAME -> AppPicker(booster, "Select Game for Profile", config.gameProfiles.keys, onDismiss = { picker = Picker.NONE }) { pkg ->
+                picker = Picker.NONE
+                editingProfilePkg = pkg
+            }
+            Picker.NONE -> Unit
         }
     }
+}
 
-    when (picker) {
-        Picker.LAUNCH -> AppPicker(booster, "Add App", emptySet(), onDismiss = { picker = Picker.NONE }) { pkg ->
-            picker = Picker.NONE
-            booster.store.update { it.copy(customApp = pkg) }
-            booster.startLaunch(pkg)
-        }
-        Picker.WHITELIST -> AppPicker(booster, "Protected apps", config.whitelist + config.added, onDismiss = { picker = Picker.NONE }) { pkg ->
-            booster.store.update {
-                if (pkg in it.whitelist || pkg in it.added) {
-                    it.copy(
-                        whitelist = it.whitelist - pkg,
-                        added = it.added - pkg,
-                        customApp = if (it.customApp == pkg) "" else it.customApp
+@Composable
+private fun BottomGlassNav(page: Page, onSelect: (Page) -> Unit) {
+    val s = LocalStrings.current
+    fun label(p: Page) = when (p) {
+        Page.BOOST -> s.tabBoost
+        Page.SHELL -> s.tabShell
+        Page.MODULES -> s.tabModules
+        Page.TOOLS -> s.tabTools
+        Page.LOGS -> s.tabLogs
+    }
+    Row(
+        Modifier
+            .padding(vertical = 8.dp)
+            .fillMaxWidth()
+            .liquidGlass(26.dp, tint = page.accent)
+            .padding(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Page.entries.forEach { p ->
+            val selected = p == page
+            Column(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(if (selected) p.accent.copy(alpha = 0.22f) else Color.Transparent)
+                    .border(
+                        width = if (selected) 1.dp else 0.dp,
+                        color = if (selected) p.accent.copy(alpha = 0.55f) else Color.Transparent,
+                        shape = RoundedCornerShape(20.dp)
                     )
-                } else it.copy(whitelist = it.whitelist + pkg)
+                    .clickable { onSelect(p) }
+                    .padding(vertical = 6.dp)
+                    .testTag("nav_tab_${p.name.lowercase()}"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = p.icon,
+                    contentDescription = label(p),
+                    tint = if (selected) p.accent else Color.White.copy(alpha = 0.78f),
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = label(p),
+                    color = if (selected) p.accent else Color.White.copy(alpha = 0.8f),
+                    fontFamily = PlusJakartaFamily,
+                    fontSize = 10.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            work.launch { booster.protectionChanged(pkg) }
         }
-        Picker.GAMES -> AppPicker(booster, "Target games", config.games, onDismiss = { picker = Picker.NONE }) { pkg ->
-            booster.store.update { it.copy(games = it.games.toggle(pkg)) }
-            work.launch { booster.protectionChanged(pkg) }
-        }
-        Picker.NONE -> Unit
     }
 }
 
 private fun Set<String>.toggle(item: String) = if (item in this) this - item else this + item
 
-private fun Context.open(intent: Intent) {
+internal fun Context.openIntent(intent: Intent) {
     runCatching { startActivity(intent) }
         .onFailure { Toast.makeText(this, "No app can open this", Toast.LENGTH_SHORT).show() }
 }
 
 @Composable
-private fun TopBar(booster: Booster, state: ShizukuState) {
-    val context = LocalContext.current
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Image(painterResource(R.drawable.dxc_logo), "DXCFLIX STUDIO", Modifier.size(36.dp))
-        Spacer(Modifier.width(8.dp))
-        Text("DXC", color = Neon, fontSize = 19.sp, fontWeight = FontWeight.Black)
-        Text("BOOSTER", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black)
-        Spacer(Modifier.weight(1f))
-        val color = when (state) {
-            ShizukuState.CONNECTED -> Neon
-            ShizukuState.NEEDS_PERMISSION -> Amber
-            else -> Danger
+private fun TopBar(
+    core: CoreEngine,
+    state: ShizukuState,
+    language: AppLanguage,
+    onToggleLanguage: () -> Unit,
+    onOpenGuide: () -> Unit
+) {
+    val color = when (state) {
+        ShizukuState.CONNECTED -> Neon
+        ShizukuState.NEEDS_PERMISSION -> Amber
+        else -> Danger
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Image(painterResource(R.drawable.dxc_logo), contentDescription = "DXCFLIX STUDIO", modifier = Modifier.size(34.dp))
+        Spacer(Modifier.width(7.dp))
+        Column {
+            Row {
+                Text("DXC", color = Neon, fontFamily = SpaceGroteskFamily, fontSize = 17.sp, fontWeight = FontWeight.Black)
+                Text("BOOSTER", color = Color.White, fontFamily = SpaceGroteskFamily, fontSize = 17.sp, fontWeight = FontWeight.Black)
+            }
+            Text("DXCFLIX STUDIO", color = NeonCyan, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
         }
+        Spacer(Modifier.weight(1f))
+
+        // Language toggle (EN / සිං)
+        Box(
+            Modifier
+                .heightIn(min = 40.dp)
+                .liquidGlass(14.dp, NeonCyan, blurEnabled = false)
+                .clickable(onClick = onToggleLanguage)
+                .padding(horizontal = 9.dp, vertical = 6.dp)
+                .testTag("language_toggle_button"),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(language.shortLabel, color = NeonCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+
+        IconButton(onClick = onOpenGuide, modifier = Modifier.testTag("shizuku_guide_button")) {
+            Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "Shizuku Setup Guide", tint = NeonCyan, modifier = Modifier.size(20.dp))
+        }
+
         Row(
             Modifier
-                .liquidGlass(20.dp, color)
+                .heightIn(min = 40.dp)
+                .liquidGlass(18.dp, color, blurEnabled = false)
                 .clickable {
-                    booster.shizuku.requestPermission()
-                    booster.log.log(Tag.SHIZUKU, Status.OK, "Status: ${booster.shizuku.state.value.label}")
+                    core.shizuku.requestPermission()
+                    core.logger.log(Tag.SHIZUKU, Status.OK, "Status: ${core.shizuku.state.value.label}")
                     if (state != ShizukuState.CONNECTED && state != ShizukuState.NEEDS_PERMISSION) {
-                        val app = context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-                        context.open(app ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/")))
+                        onOpenGuide()
                     }
                 }
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .testTag("shizuku_status_pill"),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(color))
-            Spacer(Modifier.width(7.dp))
-            Text(state.label, color = Color.White, fontSize = 12.sp)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                when (state) {
+                    ShizukuState.CONNECTED -> "Shizuku"
+                    ShizukuState.NEEDS_PERMISSION -> "Grant"
+                    ShizukuState.OFFLINE -> "Offline"
+                    ShizukuState.NOT_INSTALLED -> "Setup"
+                },
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+            )
         }
     }
 }
 
 @Composable
-private fun SpecStrip() {
+private fun SpecStrip(onTapDetails: () -> Unit) {
+    val s = LocalStrings.current
     val context = LocalContext.current
     val stats by produceState(Stats()) {
         while (true) {
@@ -221,114 +407,211 @@ private fun SpecStrip() {
             delay(2000)
         }
     }
-    GlassCard {
+    GlassCard(
+        modifier = Modifier.clickable(onClick = onTapDetails).testTag("spec_strip_card"),
+        tint = NeonCyan
+    ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Metric("RAM FREE", String.format(Locale.US, "%.1f GB", stats.freeGb), "${stats.freePercent}% of ${String.format(Locale.US, "%.0f", stats.totalGb)} GB")
-            Metric("CPU", if (stats.cpuGhz > 0) String.format(Locale.US, "%.2f GHz", stats.cpuGhz) else "-", "${stats.cores} cores")
-            Metric("BATTERY", "${stats.tempC}°C", stats.thermal)
+            Metric("RAM FREE", String.format(Locale.US, "%.1f GB", stats.freeGb), "${stats.freePercent}% of ${String.format(Locale.US, "%.0f", stats.totalGb)} GB", Neon)
+            Metric("CPU", if (stats.cpuGhz > 0) String.format(Locale.US, "%.2f GHz", stats.cpuGhz) else "-", "${stats.cores} cores", NeonCyan)
+            Metric("BATTERY", "${stats.tempC}°C", stats.thermal, if (stats.tempC >= 41f) Danger else NeonOrange)
         }
+        Spacer(Modifier.height(6.dp))
+        Text(s.tapForDeviceDetails, color = Dim, fontSize = 10.sp)
     }
 }
 
 @Composable
-private fun Metric(title: String, value: String, note: String) {
+private fun Metric(title: String, value: String, note: String, accent: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(title, color = Dim, fontSize = 10.sp)
-        Text(value, color = Neon, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(title, color = Dim, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        Text(value, color = accent, fontFamily = SpaceGroteskFamily, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Text(note, color = Dim, fontSize = 10.sp)
     }
 }
 
 @Composable
-private fun <T> Segments(options: List<Pair<T, String>>, selected: T, enabled: Boolean, onSelect: (T) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp))
-            .background(Color.Black.copy(alpha = 0.45f)).padding(4.dp)
-    ) {
-        options.forEach { (value, label) ->
-            Box(
-                Modifier.weight(1f).clip(RoundedCornerShape(11.dp))
-                    .background(if (value == selected) Neon else Color.Transparent)
-                    .clickable(enabled = enabled) { onSelect(value) }
-                    .padding(vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(label, color = if (value == selected) Color.Black else Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-    }
-}
-
-@Composable
-private fun BoostPage(booster: Booster, c: Config, idle: Boolean, report: () -> Unit, pick: (Picker) -> Unit) {
+private fun BoostPage(
+    core: CoreEngine,
+    c: Config,
+    idle: Boolean,
+    onOpenDeviceModal: () -> Unit,
+    onEditProfile: (String) -> Unit,
+    report: () -> Unit,
+    pick: (Picker) -> Unit
+) {
+    val s = LocalStrings.current
+    val booster = core.performanceEngine
     val context = LocalContext.current
+    val supportedRates = remember { booster.supportedRefreshRates() }
+
     var showPerformanceWarning by rememberSaveable { mutableStateOf(false) }
+    var pendingDeepStopAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SpecStrip()
-        GlassButton("⚡ Boost All", Modifier.fillMaxWidth(), Neon, idle) { work.launch { booster.boostAll() } }
+        SpecStrip(onTapDetails = onOpenDeviceModal)
 
-        GlassCard(tint = if (c.touch) Neon else Color.White) {
-            ToggleHeader("Touch Speed", "Faster UI response, press timing, refresh rate", c.touch, idle) { on ->
-                work.launch { booster.setTouch(on) }
-            }
-            StatusPill(booster, "touch")
-            AnimatedVisibility(c.touch) {
-                Segments(Tier.entries.map { it to it.name.lowercase().replaceFirstChar(Char::uppercase) }, c.tier, idle) { tier ->
-                    work.launch { booster.setTouch(true, tier) }
-                }
+        GlassButton(
+            text = s.boostAll,
+            modifier = Modifier.fillMaxWidth().testTag("boost_all_button"),
+            tint = Neon,
+            enabled = idle,
+            icon = Icons.Default.Bolt
+        ) {
+            if (c.deepClean) {
+                pendingDeepStopAction = { work.launch { booster.boostAll() } }
+            } else {
+                work.launch { booster.boostAll() }
             }
         }
 
-        GlassCard(tint = if (c.ram) Neon else Color.White) {
-            ToggleHeader("RAM Optimizer", "Restricts and stops background apps", c.ram, idle) { on ->
-                work.launch { booster.setRam(on) }
+        // Performance Profile + Refresh Rate + Per-Game Profiles
+        GlassCard(tint = if (c.perf) Neon else NeonCyan) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(s.perfProfileTitle, color = Neon, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                AccentBadge(if (c.perf) c.performanceMode.name else "STANDBY", if (c.perf) Neon else NeonCyan)
             }
-            StatusPill(booster, "ram")
-            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassButton("App Whitelist (${(c.whitelist + c.added).size})", Modifier.weight(1f)) { pick(Picker.WHITELIST) }
-                GlassButton("Clean now", Modifier.weight(1f), Neon, idle) { work.launch { booster.cleanNow() } }
-            }
-            Segments(listOf(true to "Deep (force-stop)", false to "Gentle (kill)"), c.deepClean, idle) { deep ->
-                booster.store.update { it.copy(deepClean = deep) }
-            }
-            Segments(listOf(false to "My apps only", true to "+ Preinstalled"), c.includeSystem, idle) { all ->
-                booster.store.update { it.copy(includeSystem = all) }
-            }
-            StatusPill(booster, "clean")
-        }
+            Spacer(Modifier.height(4.dp))
+            Text(s.perfProfileDesc, color = Dim, fontSize = 12.sp)
+            Text(booster.performanceStatusSummary(), color = NeonCyan, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
 
-        GlassCard(tint = if (c.perf) Neon else Color.White) {
-            Text("PERFORMANCE PROFILE", color = Neon, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Text("Choose how DXCBOOSTER applies supported Android gaming optimizations.", color = Dim, fontSize = 12.sp)
             Segments(
                 listOf(
                     PerformanceMode.BALANCED to "Balanced",
                     PerformanceMode.HIGH to "High",
                     PerformanceMode.PERFORMANCE to "Performance"
-                ), c.performanceMode, idle
+                ),
+                c.performanceMode,
+                idle,
+                Neon
             ) { mode ->
                 if (mode == PerformanceMode.PERFORMANCE) showPerformanceWarning = true
                 else work.launch { booster.setPerformanceMode(mode) }
             }
-            ToggleHeader("Performance Engine", "Apply the selected profile to supported game settings", c.perf, idle) { on ->
+
+            if (supportedRates.size > 1) {
+                Spacer(Modifier.height(10.dp))
+                Text(s.refreshTarget, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                val rateOptions = listOf(0f to "Auto Max") + supportedRates.takeLast(3).map { it to "${it.roundToInt()}Hz" }
+                Segments(rateOptions, c.targetRefreshHz, idle, NeonCyan) { hz ->
+                    booster.store.update { it.copy(targetRefreshHz = hz) }
+                    if (c.perf) work.launch { booster.setPerf(true) }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            ToggleHeader(s.perfEngineTitle, s.perfEngineSub, c.perf, idle, Neon) { on ->
                 work.launch { booster.setPerf(on) }
             }
             StatusPill(booster, "perf")
+
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(s.gameProfilesTitle, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                GlassButton(s.addGameProfile, tint = NeonPurple, icon = Icons.Default.Tune) {
+                    pick(Picker.PROFILE_GAME)
+                }
+            }
+            if (c.gameProfiles.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                c.gameProfiles.values.forEach { gp ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.Black.copy(alpha = 0.5f))
+                            .clickable { onEditProfile(gp.pkg) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AppIcon(gp.pkg, 28.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(booster.packages.label(gp.pkg), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "${gp.mode.name} · ${gp.renderScale}% · ${if (gp.fpsCap > 0) "${gp.fpsCap} FPS" else "Uncapped"}",
+                                color = Dim,
+                                fontSize = 10.sp
+                            )
+                        }
+                        AccentBadge(if (gp.enabled) "ON" else "OFF", if (gp.enabled) Neon else Dim)
+                    }
+                }
+            }
         }
-        GlassCard(tint = if (c.net) Neon else Color.White) {
-            ToggleHeader("Network Ping Stabilizer", "Low-latency Wi-Fi, less background traffic", c.net, idle) { on ->
+
+        // Touch Speed
+        GlassCard(tint = if (c.touch) NeonCyan else Color.White) {
+            ToggleHeader(s.touchTitle, s.touchSub, c.touch, idle, NeonCyan) { on ->
+                work.launch { booster.setTouch(on) }
+            }
+            StatusPill(booster, "touch")
+            AnimatedVisibility(c.touch) {
+                Segments(
+                    Tier.entries.map { it to it.name.lowercase().replaceFirstChar(Char::uppercase) },
+                    c.tier,
+                    idle,
+                    NeonCyan
+                ) { tier ->
+                    work.launch { booster.setTouch(true, tier) }
+                }
+            }
+        }
+
+        // RAM Optimizer (Deep Force Stop preserved with explicit warning & confirmation)
+        GlassCard(tint = if (c.ram) NeonOrange else Color.White) {
+            ToggleHeader(s.ramTitle, s.ramSub, c.ram, idle, NeonOrange) { on ->
+                if (on && c.deepClean) {
+                    pendingDeepStopAction = { work.launch { booster.setRam(true) } }
+                } else {
+                    work.launch { booster.setRam(on) }
+                }
+            }
+            StatusPill(booster, "ram")
+            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassButton("${s.whitelist} (${(c.whitelist + c.added).size})", Modifier.weight(1f), NeonCyan, icon = Icons.Default.Security) {
+                    pick(Picker.WHITELIST)
+                }
+                GlassButton(s.cleanNow, Modifier.weight(1f), NeonOrange, idle, icon = Icons.Default.CleaningServices) {
+                    if (c.deepClean) {
+                        pendingDeepStopAction = { work.launch { booster.cleanNow() } }
+                    } else {
+                        work.launch { booster.cleanNow() }
+                    }
+                }
+            }
+            Segments(listOf(true to s.deepForceStop, false to s.gentleKill), c.deepClean, idle, NeonOrange) { deep ->
+                booster.store.update { it.copy(deepClean = deep) }
+            }
+            Segments(listOf(false to s.myAppsOnly, true to s.plusPreinstalled), c.includeSystem, idle, NeonYellow) { all ->
+                booster.store.update { it.copy(includeSystem = all) }
+            }
+            StatusPill(booster, "clean")
+        }
+
+        // Network Ping Stabilizer
+        GlassCard(tint = if (c.net) ElectricBlue else Color.White) {
+            ToggleHeader(s.netTitle, s.netSub, c.net, idle, ElectricBlue) { on ->
                 work.launch { booster.setNet(on) }
             }
             StatusPill(booster, "net")
         }
-        GlassCard(tint = if (c.pro) Neon else Color.White) {
-            ToggleHeader("Gaming Focus Tweaks", "Reduce interruptions and prepare the screen for play", c.pro, idle) { on ->
+
+        // Gaming Focus Tweaks
+        GlassCard(tint = if (c.pro) NeonPurple else Color.White) {
+            ToggleHeader(s.focusTitle, s.focusSub, c.pro, idle, NeonPurple) { on ->
                 work.launch { booster.setPro(on) }
             }
             StatusPill(booster, "pro")
         }
 
-        Text("Quick Launch", color = Color.White, fontWeight = FontWeight.Bold)
+        // Quick Launch Dock
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.SportsEsports, contentDescription = null, tint = Neon, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(s.quickLaunch, color = Color.White, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Dock("com.dts.freefireth", "Free Fire", Modifier.weight(1f)) { booster.startLaunch("com.dts.freefireth") }
             Dock("com.dts.freefiremax", "FF MAX", Modifier.weight(1f)) { booster.startLaunch("com.dts.freefiremax") }
@@ -338,8 +621,8 @@ private fun BoostPage(booster: Booster, c: Config, idle: Boolean, report: () -> 
         }
         if (c.customApp.isNotBlank()) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GlassButton("Change app", Modifier.weight(1f)) { pick(Picker.LAUNCH) }
-                GlassButton("Remove app", Modifier.weight(1f), Danger, idle) {
+                GlassButton("Change App", Modifier.weight(1f)) { pick(Picker.LAUNCH) }
+                GlassButton("Remove App", Modifier.weight(1f), Danger, idle) {
                     val pkg = c.customApp
                     work.launch { booster.removeCustomApp(pkg) }
                 }
@@ -347,34 +630,76 @@ private fun BoostPage(booster: Booster, c: Config, idle: Boolean, report: () -> 
         }
 
         StatusPill(booster, "launch")
-        GlassButton("Reset to Default", Modifier.fillMaxWidth(), Danger, idle) { work.launch { booster.resetAll() } }
+        GlassButton(
+            text = s.resetDefault,
+            modifier = Modifier.fillMaxWidth().testTag("reset_default_button"),
+            tint = Danger,
+            enabled = idle,
+            icon = Icons.Default.Refresh
+        ) { work.launch { booster.resetAll() } }
         StatusPill(booster, "reset")
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GlassButton("▶ YouTube", Modifier.weight(1f)) {
-                context.open(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/@dxcflixstudio")))
+        // DXCFLIX STUDIO Brand & Links Card (preserves original logo artwork)
+        GlassCard(tint = NeonPink, blurEnabled = false) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(
+                    painter = painterResource(R.drawable.dxc_channel_logo),
+                    contentDescription = "DXCFLIX STUDIO Channel Logo",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(44.dp).clip(CircleShape)
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("DXCFLIX STUDIO", color = Color.White, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("All features free & unlocked · Phase 1 Engine", color = Dim, fontSize = 11.sp)
+                }
             }
-            GlassButton("🌐 Website", Modifier.weight(1f)) {
-                context.open(Intent(Intent.ACTION_VIEW, Uri.parse("https://dxcflixstudio.blogspot.com")))
-            }
-            GlassButton("✉ Report Log", Modifier.weight(1f), Amber) {
-                report()
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassButton("YouTube", Modifier.weight(1f), NeonPink, icon = Icons.Default.PlayArrow) {
+                    context.openIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/@dxcflixstudio")))
+                }
+                GlassButton("Website", Modifier.weight(1f), NeonCyan, icon = Icons.Default.Language) {
+                    context.openIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://dxcflixstudio.blogspot.com")))
+                }
+                GlassButton(s.reportLog, Modifier.weight(1f), Amber, icon = Icons.Default.Report) {
+                    report()
+                }
             }
         }
         Spacer(Modifier.height(4.dp))
     }
+
     if (showPerformanceWarning) {
         AlertDialog(
             onDismissRequest = { showPerformanceWarning = false },
-            title = { Text("Performance Mode warning") },
-            text = { Text("Maximum supported optimization may increase device temperature and battery use. Use an external phone cooler during long gaming sessions, avoid direct sunlight, and return to Balanced or High if the phone becomes unusually hot. Android thermal protection remains active.") },
+            containerColor = Color(0xF50B0E13),
+            title = { Text("Performance Mode Warning", color = Amber, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Maximum supported optimization may increase device temperature and battery usage. Use an external phone cooler during extended gaming sessions and switch back to Balanced or High if the phone becomes warm. Android thermal protection remains active.",
+                    color = Color.White,
+                    fontSize = 13.sp
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     showPerformanceWarning = false
                     work.launch { booster.setPerformanceMode(PerformanceMode.PERFORMANCE) }
-                }) { Text("Continue") }
+                }) { Text("Continue", color = Neon) }
             },
-            dismissButton = { TextButton(onClick = { showPerformanceWarning = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showPerformanceWarning = false }) { Text("Cancel", color = Dim) } }
+        )
+    }
+
+    pendingDeepStopAction?.let { action ->
+        DeepForceStopConfirmDialog(
+            protectedCount = booster.protectedCount(),
+            onConfirm = {
+                pendingDeepStopAction = null
+                action()
+            },
+            onDismiss = { pendingDeepStopAction = null }
         )
     }
 }
@@ -391,158 +716,27 @@ internal fun AppIcon(pkg: String, size: Dp) {
         }
     }
     val image = bitmap
-    if (image != null) Image(image, null, Modifier.size(size))
-    else Box(Modifier.size(size), contentAlignment = Alignment.Center) { Text("＋", color = Neon, fontSize = 26.sp) }
+    if (image != null) Image(image, contentDescription = null, modifier = Modifier.size(size))
+    else Box(Modifier.size(size), contentAlignment = Alignment.Center) { Text("＋", color = Neon, fontSize = 24.sp) }
 }
 
 @Composable
 private fun Dock(pkg: String, label: String, modifier: Modifier, onClick: () -> Unit) {
     Column(
-        modifier.liquidGlass(22.dp).clickable(onClick = onClick).padding(vertical = 14.dp, horizontal = 6.dp),
+        modifier
+            .liquidGlass(20.dp, Neon, blurEnabled = false)
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp, horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        AppIcon(pkg, 44.dp)
+        AppIcon(pkg, 42.dp)
         Spacer(Modifier.height(6.dp))
-        Text(label, color = Color.White, fontSize = 12.sp, maxLines = 1)
+        Text(label, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-private fun ToolsPage(booster: Booster, c: Config, idle: Boolean, pick: (Picker) -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var ping by rememberSaveable { mutableStateOf("Not tested") }
-    var confirmThermal by remember { mutableStateOf(false) }
-
-    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        GlassCard(tint = if (c.autoSession) Neon else Color.White) {
-            ToggleHeader("Auto Game Session", "Boost when a target game opens, restore when you leave", c.autoSession, idle) { on ->
-                booster.store.update { it.copy(autoSession = on) }
-                if (on) GameGuardService.start(context)
-                booster.notify("auto", "✓ Auto Session ${if (on) "ON" else "OFF"} · Success")
-            }
-            StatusPill(booster, "auto")
-            GlassButton("Target games (${c.games.size})", Modifier.fillMaxWidth().padding(top = 10.dp)) { pick(Picker.GAMES) }
-        }
-
-        GlassCard {
-            Text("Render resolution", color = Color.White, fontWeight = FontWeight.Bold)
-            Text("Android 13+. Lower = more FPS, softer image. Restart the game.", color = Dim, fontSize = 12.sp)
-            Segments(listOf(100 to "100%", 90 to "90%", 80 to "80%", 70 to "70%"), c.renderScale, idle) { v ->
-                booster.store.update { it.copy(renderScale = v) }
-                if (c.perf) work.launch { booster.setPerf(true) }
-            }
-            Text("FPS cap", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
-            Segments(listOf(0 to "Off", 60 to "60", 90 to "90", 120 to "120"), c.fpsCap, idle) { v ->
-                booster.store.update { it.copy(fpsCap = v) }
-                if (c.perf) work.launch { booster.setPerf(true) }
-            }
-        }
-
-        GlassCard {
-            Text("AOT compile games", color = Color.White, fontWeight = FontWeight.Bold)
-            Text("Precompiles game code to reduce stutter. Repeat after game updates.", color = Dim, fontSize = 12.sp)
-            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassButton("Compile", Modifier.weight(1f), Neon, idle) { work.launch { booster.compileGames() } }
-                GlassButton("Undo", Modifier.weight(1f), enabled = idle) { work.launch { booster.resetCompile() } }
-            }
-            StatusPill(booster, "compile")
-        }
-
-        GlassCard {
-            Text("Network", color = Color.White, fontWeight = FontWeight.Bold)
-            Segments(Dns.entries.map { it to it.label }, c.dns, idle) { dns ->
-                booster.store.update { it.copy(dns = dns) }
-                if (c.net) work.launch { booster.setNet(true) }
-            }
-            Text(ping, color = Neon, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
-            GlassButton("Run ping test", Modifier.fillMaxWidth(), enabled = idle) {
-                scope.launch {
-                    ping = "Testing…"
-                    ping = booster.pingTest()
-                }
-            }
-        }
-
-        GlassCard(tint = Danger) {
-            ToggleHeader("Extreme: thermal override", "Apps are told the phone is cool. Auto-off at 43°C battery.", c.thermal, idle) { on ->
-                if (on) confirmThermal = true else work.launch { booster.setThermal(false) }
-            }
-            StatusPill(booster, "thermal")
-        }
-
-        GlassButton("Re-apply active boosts (after reboot)", Modifier.fillMaxWidth(), Neon, idle) {
-            work.launch { booster.reapply() }
-        }
-        Text("Modified system values: ${booster.modifiedCount()}", color = Dim, fontSize = 12.sp)
-    }
-
-    if (confirmThermal) {
-        AlertDialog(
-            onDismissRequest = { confirmThermal = false },
-            title = { Text("Thermal override?") },
-            text = { Text("This changes the thermal status reported to Android apps; it does not cool the hardware. The device may still become hot. Use a phone cooler, avoid charging during extended gaming, and disable this feature if the device temperature rises. The automatic battery-temperature cutoff is not a substitute for monitoring.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmThermal = false
-                    work.launch {
-                        booster.setThermal(true)
-                        GameGuardService.start(context)
-                    }
-                }) { Text("Enable", color = Danger) }
-            },
-            dismissButton = { TextButton(onClick = { confirmThermal = false }) { Text("Cancel") } }
-        )
-    }
-}
-
-@Composable
-private fun LogsPage(booster: Booster) {
-    val context = LocalContext.current
-    val all by booster.log.entries.collectAsStateWithLifecycle()
-    var filter by rememberSaveable { mutableStateOf<Tag?>(null) }
-    var errorsOnly by rememberSaveable { mutableStateOf(false) }
-    val shown = all.filter { (filter == null || it.tag == filter) && (!errorsOnly || it.status == Status.ERR) }
-    val list = rememberLazyListState()
-    LaunchedEffect(shown.lastOrNull()?.id) {
-        if (shown.isNotEmpty()) list.scrollToItem(shown.lastIndex)
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GlassButton(filter?.name ?: "All tags", Modifier.weight(1f), Neon) {
-                val next = (filter?.ordinal ?: -1) + 1
-                filter = Tag.entries.getOrNull(next)
-            }
-            GlassButton(if (errorsOnly) "Errors" else "All", Modifier.weight(1f)) { errorsOnly = !errorsOnly }
-            GlassButton("Copy", Modifier.weight(1f)) {
-                val text = shown.joinToString("\n") { "${it.time} ${it.tag} ${it.status} ${it.message}" }
-                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("logs", text))
-            }
-            GlassButton("Clear", Modifier.weight(1f), Danger) { booster.log.clear() }
-        }
-        LazyColumn(
-            Modifier.fillMaxSize().liquidGlass().padding(10.dp),
-            state = list,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            items(shown, key = { it.id }) { e ->
-                val color = when (e.status) {
-                    Status.OK -> Neon
-                    Status.WARN -> Amber
-                    Status.ERR -> Danger
-                }
-                Column {
-                    Text("${e.time}  ${e.tag}  ${e.status}", color = color, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                    Text(e.message, color = Color.White, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AppPicker(
+internal fun AppPicker(
     booster: Booster,
     title: String,
     selected: Set<String>,
@@ -557,15 +751,19 @@ private fun AppPicker(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xF2070B07),
-        title = { Text(title, color = Neon) },
+        containerColor = Color(0xF50B0E13),
+        title = { Text(title, color = Neon, fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold) },
         text = {
             Column {
                 OutlinedTextField(query, { query = it }, label = { Text("Search") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 LazyColumn(Modifier.heightIn(max = 380.dp).padding(top = 8.dp)) {
                     items(shown, key = { it.pkg }) { app ->
                         Row(
-                            Modifier.fillMaxWidth().clickable { onPick(app.pkg) }.padding(vertical = 8.dp),
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable { onPick(app.pkg) }
+                                .padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             AppIcon(app.pkg, 36.dp)

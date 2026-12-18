@@ -7,4 +7,8 @@ interface IShellService {
     void destroy() = 16777114;
 
     Bundle exec(String script, long timeoutMs) = 1;
+
+    Bundle execWithId(String opId, String script, long timeoutMs) = 2;
+
+    boolean cancel(String opId) = 3;
 }
