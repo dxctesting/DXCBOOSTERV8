@@ -178,7 +178,7 @@ fun GameProfileSheet(
             ProfileSection("UNIVERSAL FLOATING PANEL", NeonPurple) {
                 ToggleHeader(
                     title = "Enable During ${game.name}",
-                    subtitle = "Default OFF · Shows ONLY during this game session",
+                    subtitle = "Default OFF · Opens as Edge Slide Bar on game launch (tap/swipe to expand)",
                     checked = floatEnabled,
                     enabled = true,
                     accent = NeonPurple

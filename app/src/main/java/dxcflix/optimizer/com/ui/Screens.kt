@@ -331,7 +331,7 @@ private fun BottomGlassNav(page: Page, onSelect: (Page) -> Unit) {
             ),
             label = "navPillOffset"
         )
-        // Liquid sliding glass capsule behind active tab
+        // iOS 27 AMOLED smoked-glass sliding pill with vivid neon luminescence
         Box(
             Modifier
                 .offset(x = pillOffset)
@@ -341,8 +341,8 @@ private fun BottomGlassNav(page: Page, onSelect: (Page) -> Unit) {
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            activeAccent.copy(alpha = 0.28f),
-                            activeAccent.copy(alpha = 0.14f)
+                            activeAccent.copy(alpha = 0.24f),
+                            activeAccent.copy(alpha = 0.08f)
                         )
                     )
                 )
@@ -350,9 +350,9 @@ private fun BottomGlassNav(page: Page, onSelect: (Page) -> Unit) {
                     width = 1.dp,
                     brush = Brush.linearGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.55f),
-                            activeAccent.copy(alpha = 0.65f),
-                            activeAccent.copy(alpha = 0.22f)
+                            activeAccent.copy(alpha = 0.85f),
+                            Color.White.copy(alpha = 0.25f),
+                            activeAccent.copy(alpha = 0.35f)
                         )
                     ),
                     shape = RoundedCornerShape(22.dp)

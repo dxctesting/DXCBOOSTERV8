@@ -12,25 +12,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import dxcflix.optimizer.com.R
 
-// Pure AMOLED foundation + Multi-Neon Liquid Glass palette
+// Pure AMOLED foundation + Vivid Neon iOS 27 Smoked Glass palette
 val AmoledBlack = Color(0xFF000000)
-val GlassDarkSurface = Color(0xFF0A0E12)
-val GlassElevated = Color(0xFF10161F)
+val GlassDarkSurface = Color(0xFF06090F)
+val GlassElevated = Color(0xFF0C111B)
 
-// Section-coded multi-neon accents
-val Neon = Color(0xFF39FF14)         // Boost primary green
-val Mint = Color(0xFF00E676)         // Boost secondary mint
-val NeonCyan = Color(0xFF00E5FF)     // aSHELL & telemetry cyan
-val ElectricBlue = Color(0xFF2979FF) // aSHELL secondary electric blue
-val NeonPurple = Color(0xFFB366FF)   // Module Manager purple
-val NeonMagenta = Color(0xFFFF2EF5)  // Module Manager magenta
-val NeonPink = Color(0xFFFF2E88)     // Logs & highlight pink
-val NeonOrange = Color(0xFFFF7A00)   // Tools & Device orange
-val NeonYellow = Color(0xFFFFD600)   // Highlights & badges yellow
+// Ultra-vivid section-coded neon accents engineered to pop on pure AMOLED black
+val Neon = Color(0xFF39FF14)         // Electric Boost lime-green
+val Mint = Color(0xFF00F280)         // Radiant emerald mint
+val NeonCyan = Color(0xFF00F0FF)     // Ice telemetry cyan
+val ElectricBlue = Color(0xFF3B82FF) // Vivid electric cobalt
+val NeonPurple = Color(0xFFC06BFF)   // Luminous cyber violet
+val NeonMagenta = Color(0xFFFF3DF5)  // Electric magenta
+val NeonPink = Color(0xFFFF2E93)     // Vivid neon rose
+val NeonOrange = Color(0xFFFF8811)   // Radiant solar orange
+val NeonYellow = Color(0xFFFFE11A)   // Brilliant electric gold
 
 val Danger = Color(0xFFFF3B30)
 val Amber = Color(0xFFFFB020)
-val Dim = Color(0xFF9AA7B2)
+val Dim = Color(0xFF8C9AAD)
 
 val SpaceGroteskFamily = FontFamily(
     Font(R.font.space_grotesk, FontWeight.Normal),

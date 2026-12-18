@@ -121,10 +121,10 @@ fun Backdrop(
             val radius = size.width * r
             drawCircle(Brush.radialGradient(listOf(color, Color.Transparent), c, radius), radius, c)
         }
-        blob(c1.copy(alpha = 0.38f), 0.10f + 0.30f * t1, 0.08f + 0.09f * t2, 0.68f)
-        blob(c2.copy(alpha = 0.32f), 0.92f - 0.28f * t2, 0.42f - 0.10f * t1, 0.72f)
-        blob(c3.copy(alpha = 0.28f), 0.20f + 0.38f * t1, 0.86f - 0.12f * t2, 0.76f)
-        blob(c1.copy(alpha = 0.18f), 0.78f - 0.22f * t1, 0.92f - 0.06f * t1, 0.56f)
+        blob(c1.copy(alpha = 0.34f), 0.12f + 0.28f * t1, 0.08f + 0.08f * t2, 0.62f)
+        blob(c2.copy(alpha = 0.25f), 0.90f - 0.26f * t2, 0.44f - 0.10f * t1, 0.64f)
+        blob(c3.copy(alpha = 0.22f), 0.22f + 0.36f * t1, 0.88f - 0.10f * t2, 0.68f)
+        blob(c1.copy(alpha = 0.16f), 0.78f - 0.20f * t1, 0.90f - 0.06f * t1, 0.48f)
     }
 }
 
@@ -198,9 +198,9 @@ fun Modifier.liquidGlass(
     val lens = remember(blurEnabled) {
         if (blurEnabled && Build.VERSION.SDK_INT >= 33) runCatching { Lens() }.getOrNull() else null
     }
-    val blurPx = with(density) { 26.dp.toPx() }
+    val blurPx = with(density) { 24.dp.toPx() }
     val cornerPx = with(density) { corner.toPx() }
-    val depthPx = with(density) { 18.dp.toPx() }
+    val depthPx = with(density) { 16.dp.toPx() }
     val fallbackBlurEffect = remember(blurEnabled, blurPx) {
         if (blurEnabled && Build.VERSION.SDK_INT in 31..32) {
             AndroidRenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP).asComposeRenderEffect()
@@ -224,68 +224,58 @@ fun Modifier.liquidGlass(
                     translate(-position.x, -position.y) { drawLayer(backdrop) }
                 }
                 drawLayer(layer)
-                // Subtle translucent dark frost so bright aurora stays crisp & readable
-                drawRect(Color(0xFF070C14).copy(alpha = 0.28f))
+                // Smoked obsidian dark glass core so vivid neon colors pop without milky wash
+                drawRect(Color(0xFF04060B).copy(alpha = 0.54f))
             } else {
-                // Translucent frosted crystal glass surface so aurora orbs glow visibly through every card
+                // Deep iOS 27 smoked obsidian glass surface for zero-lag lists & crisp AMOLED contrast
                 drawRect(
-                    Brush.linearGradient(
+                    Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xFF142236).copy(alpha = 0.54f),
-                            Color(0xFF0A1220).copy(alpha = 0.44f),
-                            Color(0xFF060A13).copy(alpha = 0.58f)
-                        ),
-                        start = Offset.Zero,
-                        end = Offset(size.width, size.height)
+                            Color(0xFF0B101A).copy(alpha = 0.82f),
+                            Color(0xFF060910).copy(alpha = 0.76f),
+                            Color(0xFF030509).copy(alpha = 0.88f)
+                        )
                     )
                 )
             }
-            // Layered translucent tint refraction wash
-            drawRect(
-                Brush.verticalGradient(
-                    listOf(
-                        tint.copy(alpha = 0.18f),
-                        tint.copy(alpha = 0.06f),
-                        Color.Black.copy(alpha = 0.10f)
+            // Concentrated neon luminescence wash near top edge (vivid against pure black)
+            if (tint != Color.White) {
+                drawRect(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            tint.copy(alpha = 0.16f),
+                            tint.copy(alpha = 0.04f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.22f, 0f),
+                        radius = (size.width * 0.88f).coerceAtLeast(1f)
                     )
                 )
-            )
-            // Luminous top specular liquid reflection sheen
-            val sheenHeight = (size.height * 0.46f).coerceAtMost(72f)
+            }
+            // Razor-thin iOS 27 top glass meniscus glint (strictly top lip, NEVER chalky white fog)
+            val lipH = with(density) { 14.dp.toPx() }.coerceAtMost(size.height * 0.24f)
             drawRoundRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.24f),
-                        Color.White.copy(alpha = 0.06f),
+                        Color.White.copy(alpha = 0.13f),
+                        Color.White.copy(alpha = 0.02f),
                         Color.Transparent
                     ),
                     startY = 0f,
-                    endY = sheenHeight
+                    endY = lipH
                 ),
-                size = Size(size.width, sheenHeight),
+                size = Size(size.width, lipH),
                 cornerRadius = CornerRadius(cornerPx, cornerPx)
-            )
-            // Subtle diagonal crystal light catch across upper-left facet
-            drawRect(
-                Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.12f),
-                        Color.Transparent,
-                        tint.copy(alpha = 0.08f)
-                    ),
-                    start = Offset(0f, 0f),
-                    end = Offset(size.width * 0.85f, size.height * 0.85f)
-                )
             )
         }
         .border(
-            1.25.dp,
+            0.95.dp,
             Brush.linearGradient(
                 listOf(
-                    Color.White.copy(alpha = 0.64f),
-                    tint.copy(alpha = 0.40f),
-                    Color.White.copy(alpha = 0.12f),
-                    tint.copy(alpha = 0.50f)
+                    if (tint == Color.White) Color.White.copy(alpha = 0.30f) else tint.copy(alpha = 0.58f),
+                    Color.White.copy(alpha = 0.22f),
+                    Color.White.copy(alpha = 0.05f),
+                    if (tint == Color.White) Color.White.copy(alpha = 0.16f) else tint.copy(alpha = 0.34f)
                 )
             ),
             shape
@@ -302,7 +292,7 @@ fun GlassCard(
     Column(
         modifier
             .fillMaxWidth()
-            .liquidGlass(corner = 24.dp, tint = tint, blurEnabled = blurEnabled)
+            .liquidGlass(corner = 26.dp, tint = tint, blurEnabled = blurEnabled)
             .padding(16.dp),
         content = content
     )
@@ -320,7 +310,7 @@ fun GlassButton(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
+        targetValue = if (pressed) 0.93f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
@@ -328,20 +318,47 @@ fun GlassButton(
         label = "press"
     )
     val glowAlpha by animateFloatAsState(
-        targetValue = if (pressed) 0.24f else 0.0f,
+        targetValue = if (pressed) 0.30f else 0.11f,
         animationSpec = tween(140),
         label = "glow"
     )
-    val fg = if (!enabled) Dim else if (tint == Color.White) Color.White else tint
+    val fg = if (!enabled) Dim else if (tint == Color.White) Color(0xFFF5F8FC) else tint
+    val btnShape = RoundedCornerShape(18.dp)
     Box(
         modifier
             .heightIn(min = 48.dp)
             .scale(scale)
-            .liquidGlass(16.dp, tint)
-            .background(tint.copy(alpha = glowAlpha))
+            .clip(btnShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF0E1420).copy(alpha = 0.92f),
+                        Color(0xFF06090F).copy(alpha = 0.94f)
+                    )
+                )
+            )
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        tint.copy(alpha = glowAlpha),
+                        tint.copy(alpha = glowAlpha * 0.35f)
+                    )
+                )
+            )
+            .border(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(
+                        if (tint == Color.White) Color.White.copy(alpha = 0.34f) else tint.copy(alpha = 0.72f),
+                        Color.White.copy(alpha = 0.16f),
+                        if (tint == Color.White) Color.White.copy(alpha = 0.14f) else tint.copy(alpha = 0.42f)
+                    )
+                ),
+                btnShape
+            )
             .clickable(
                 interactionSource = source,
-                indication = ripple(color = tint.copy(alpha = 0.42f)),
+                indication = ripple(color = tint.copy(alpha = 0.45f)),
                 enabled = enabled,
                 onClick = onClick
             )
@@ -379,7 +396,7 @@ fun NeonSwitch(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val track by animateColorAsState(
-        if (checked) accent else Color.White.copy(alpha = 0.16f),
+        if (checked) accent else Color(0xFF0A0F18),
         tween(220),
         label = "track"
     )
@@ -410,7 +427,7 @@ fun NeonSwitch(
                 .background(track)
                 .border(
                     1.dp,
-                    if (checked) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.22f),
+                    if (checked) Color.White.copy(alpha = 0.38f) else Color.White.copy(alpha = 0.16f),
                     CircleShape
                 )
         ) {
@@ -421,7 +438,8 @@ fun NeonSwitch(
                     .clip(CircleShape)
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color.White, Color(0xFFE6EEF6))
+                            if (checked) listOf(Color.White, Color(0xFFEAF7EE))
+                            else listOf(Color(0xFFC5D0DC), Color(0xFF8B99AA))
                         )
                     )
             )
@@ -438,7 +456,7 @@ fun ToggleHeader(
     accent: Color = Neon,
     onChange: (Boolean) -> Unit
 ) {
-    val titleColor by animateColorAsState(if (checked) accent else Color.White, tween(220), label = "titleColor")
+    val titleColor by animateColorAsState(if (checked) accent else Color(0xFFF4F7FB), tween(220), label = "titleColor")
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(
@@ -461,13 +479,14 @@ fun AccentBadge(text: String, color: Color, modifier: Modifier = Modifier) {
         color = color,
         fontFamily = PlusJakartaFamily,
         fontSize = 11.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF06090F))
             .background(color.copy(alpha = 0.16f))
-            .border(1.dp, color.copy(alpha = 0.42f), RoundedCornerShape(10.dp))
+            .border(1.dp, color.copy(alpha = 0.56f), RoundedCornerShape(10.dp))
             .padding(horizontal = 9.dp, vertical = 4.dp)
     )
 }
@@ -487,33 +506,33 @@ fun <T> Segments(
             .fillMaxWidth()
             .padding(top = 10.dp)
             .height(48.dp)
-            .clip(RoundedCornerShape(15.dp))
-            .background(Color.Black.copy(alpha = 0.56f))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(15.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF05070C))
+            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
             .padding(4.dp)
     ) {
         val segmentWidth = maxWidth / options.size
         val indicatorOffset by animateDpAsState(
             targetValue = segmentWidth * selectedIndex,
             animationSpec = spring(
-                dampingRatio = 0.76f,
+                dampingRatio = 0.74f,
                 stiffness = Spring.StiffnessMediumLow
             ),
             label = "segOffset"
         )
-        // Liquid sliding active capsule
+        // Vivid neon gliding capsule
         Box(
             Modifier
                 .offset(x = indicatorOffset)
                 .width(segmentWidth)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(11.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(
                     Brush.verticalGradient(
-                        listOf(accent, accent.copy(alpha = 0.82f))
+                        listOf(accent, accent.copy(alpha = 0.86f))
                     )
                 )
-                .border(1.dp, Color.White.copy(alpha = 0.40f), RoundedCornerShape(11.dp))
+                .border(0.8.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
         )
         Row(Modifier.fillMaxSize()) {
             options.forEach { (value, label) ->
